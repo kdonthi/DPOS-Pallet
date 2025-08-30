@@ -234,6 +234,10 @@ impl pallet_dpos::Config for Runtime {
 	type RuntimeHoldReason = RuntimeHoldReason;
 }
 
+parameter_types! {
+	pub const TreasuryPalletId: PalletId = PalletId(*b"pbatrsry");
+}
+
 /// Configure the pallet-treasury in pallets/treasury.
 impl pallet_treasury::Config for Runtime {
 	type RuntimeEvent = RuntimeEvent;
@@ -241,6 +245,7 @@ impl pallet_treasury::Config for Runtime {
 	type Fungibles = Assets;
 	type CustomOrigin = EnsureRoot<AccountId>;
 	type RuntimeHoldReason = RuntimeHoldReason;
+	type PalletId = TreasuryPalletId;
 }
 
 /// The signed extensions that are added to the runtime.

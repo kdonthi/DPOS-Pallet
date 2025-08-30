@@ -1,7 +1,7 @@
 use crate as pallet_treasury;
 use frame::runtime::prelude::*;
 use frame_support::{
-	derive_impl,
+	derive_impl, parameter_types,
 	traits::{AsEnsureOriginWithArg, ConstU128, ConstU16, ConstU32, ConstU64},
 };
 use frame_system::{EnsureRoot, EnsureSigned};
@@ -120,12 +120,17 @@ impl pallet_assets::Config for Test {
 	type BenchmarkHelper = ();
 }
 
+parameter_types! {
+	pub const TreasuryPalletId: PalletId = PalletId(*b"pbatrsry");
+}
+
 impl pallet_treasury::Config for Test {
 	type CustomOrigin = EnsureSigned<Self::AccountId>;
 	type RuntimeEvent = RuntimeEvent;
 	type NativeBalance = Balances;
 	type Fungibles = Assets;
 	type RuntimeHoldReason = RuntimeHoldReason;
+	type PalletId = TreasuryPalletId;
 }
 
 pub fn new_test_ext() -> sp_io::TestExternalities {
