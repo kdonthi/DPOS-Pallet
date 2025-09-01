@@ -16,15 +16,17 @@ mod benchmarking;
 // https://paritytech.github.io/polkadot-sdk/master/frame_support/attr.pallet.html#dev-mode-palletdev_mode
 #[frame_support::pallet(dev_mode)]
 pub mod pallet {
+	use frame::traits::AtLeast32BitUnsigned;
 	use frame_support::{
 		pallet_prelude::*,
 		traits::{fungible, FindAuthor},
 	};
 	use frame_system::pallet_prelude::*;
+	use sp_runtime::TransactionalError;
 	use sp_std::prelude::*;
 
 	pub trait ReportNewValidatorSet<AccountId> {
-		fn report_new_validator_set(_new_set: Vec<AccountId>) {}
+		fn report_new_validator_set(_new_set: Vec<AccountId>);
 	}
 
 	pub type BalanceOf<T> = <<T as Config>::NativeBalance as fungible::Inspect<
@@ -62,6 +64,10 @@ pub mod pallet {
 
 		/// Overarching hold reason.
 		type RuntimeHoldReason: From<HoldReason>;
+
+		type VoteCount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned; // TODO make this more?
+
+		type StakeAmount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned + Zero; // make this more than u32?
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -76,9 +82,15 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#storage
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
 	#[pallet::storage]
-	pub type Something<T> = StorageValue<Value = u32>;
+	pub type Something<T> = StorageValue<Value = u32>; // TODO bN?
 	#[pallet::storage]
-	pub type SomethingMap<T: Config> = StorageMap<Key = T::AccountId, Value = BlockNumberFor<T>>;
+	pub type ValidatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = ()>;
+
+	#[pallet::storage]
+	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+
+	#[pallet::storage]
+	pub type ValidatorsToVotes<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
 
 	/// Pallets use events to inform users when important changes are made.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
@@ -103,6 +115,7 @@ pub mod pallet {
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
 		/// An example of directly updating the authorities into [`Config::ReportNewValidatorSet`].
+		#[pallet::weight(10_000)]
 		pub fn force_report_new_validators(
 			origin: OriginFor<T>,
 			new_set: Vec<T::AccountId>,
@@ -144,6 +157,45 @@ pub mod pallet {
 			// If you want to see a realistic example of the `FindAuthor` interface, see
 			// `pallet-authorship`.
 			T::FindAuthor::find_author::<'_, Vec<_>>(Default::default())
+		}
+	}
+
+	impl<T: Config> Pallet<T> {
+		// #[pallet::weight(10_000)]
+		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
+			// 1. verify origin as signed
+			let account = ensure_signed(origin)?;
+            if !<ValidatorsRegistered<T>>::contains_key(account.clone()) {
+				<ValidatorsRegistered<T>>::insert(&account, ());
+			} else {
+				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
+			}
+
+			Ok(())
+		}
+
+		// #[pallet::weight(T::WeightInfo::register_delegator() + *stake)]
+		pub fn register_delegator(origin: OriginFor<T>, stake: u32) -> DispatchResult {
+			// 1. verify origin as signed
+			let account = ensure_signed(origin)?;
+			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
+				<DelegatorsRegistered<T>>::insert(&account, stake); // TODO fix
+			} else {
+				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
+			}
+
+			Ok(())
+		}
+
+		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
+			let account = ensure_signed(origin)?;
+			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
+				<ValidatorsToVotes<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
+			} else {
+				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
+			}
+
+			Ok(())
 		}
 	}
 }
