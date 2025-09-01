@@ -28,6 +28,7 @@ pub mod pallet {
 	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::TransactionalError;
 	use sp_std::prelude::*;
+	use crate::mock::MaxValidators;
 	use crate::mock::RuntimeCall::Balances;
 
 	pub trait ReportNewValidatorSet<AccountId> {
@@ -59,6 +60,10 @@ pub mod pallet {
 		/// The maximum number of authorities that the pallet can hold.
 		type MaxValidators: Get<u32>;
 
+		type MaxActiveValidators: Get<u32>;
+
+		type MaxDelegators: Get<u32>;
+
 		/// The number of blocks to get new validators in.
 		type ValidatorRefreshBlockCount: Get<u8>;
 
@@ -75,7 +80,7 @@ pub mod pallet {
 
 		type VoteCount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned; // TODO make this more?
 
-		type StakeAmount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned + Zero; // make this more than u32?
+		type StakeAmount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned + Zero + Into<BalanceOf<Self>>; // make this more than u32?
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -95,10 +100,14 @@ pub mod pallet {
 	pub type ValidatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = ()>;
 
 	#[pallet::storage]
+	pub type ActiveValidators<T: Config> = StorageMap<Key = T::AccountId, Value = ()>;
+
+	#[pallet::storage]
 	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
 
 	#[pallet::storage]
-	pub type ValidatorsToVotes<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+
 
 	/// Pallets use events to inform users when important changes are made.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
@@ -168,7 +177,7 @@ pub mod pallet {
 			// make sure that delegator exist & make sure that validator exists
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
 				if <ValidatorsRegistered<T>>::contains_key(validator.clone()) {
-					<ValidatorsToVotes<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
+					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
 				} else {
 					// errors
 				}
@@ -192,10 +201,20 @@ pub mod pallet {
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
+			// set new valid validators
+
+
+			// what do we assume
 			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
+			let max_active_validators = T::MaxActiveValidators::get();
+			let max_validators = T::MaxValidators::get();
+
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
-				// refresh validators
+				ActiveValidators::<T>::clear(max_active_validators, None);
+				ValidatorsToStake::<T>::clear(max_validators, None);
 			}
 		}
 	}
+
 }
+
