@@ -22,8 +22,11 @@ pub mod pallet {
 		traits::{fungible, FindAuthor},
 	};
 	use frame_system::pallet_prelude::*;
+	use sp_runtime::generic::BlockId::Number;
+	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::TransactionalError;
 	use sp_std::prelude::*;
+	use crate::mock::RuntimeCall::Balances;
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -53,6 +56,9 @@ pub mod pallet {
 
 		/// The maximum number of authorities that the pallet can hold.
 		type MaxValidators: Get<u32>;
+
+		/// The number of blocks to get new validators in.
+		type ValidatorRefreshBlockCount: Get<u8>;
 
 		/// Find the author of a block. A fake provide for this type is provided in the runtime. You
 		/// can use a similar mechanism in your tests.
@@ -129,43 +135,10 @@ pub mod pallet {
 			Ok(())
 		}
 
-		/// An example dispatchable that takes a singles value as a parameter, writes the value to
-		/// storage and emits an event. This function must be dispatched by a signed extrinsic.
-		pub fn do_something(origin: OriginFor<T>, something: u32) -> DispatchResult {
-			// Check that the extrinsic was signed and get the signer.
-			// This function will return an error if the extrinsic is not signed.
-			// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/reference_docs/frame_origin/index.html
-			let who = ensure_signed(origin)?;
-
-			// Do some checks.
-			ensure!(something > 42, "ErrorsCanBeStaticStringsToo");
-
-			// Update storage.
-			<Something<T>>::put(something);
-
-			// Emit an event.
-			Self::deposit_event(Event::SomethingStored { something, who });
-
-			// Return a successful `DispatchResult`
-			Ok(())
-		}
-	}
-
-	impl<T: Config> Pallet<T> {
-		// A function to get you an account id for the current block author.
-		pub fn find_author() -> Option<T::AccountId> {
-			// If you want to see a realistic example of the `FindAuthor` interface, see
-			// `pallet-authorship`.
-			T::FindAuthor::find_author::<'_, Vec<_>>(Default::default())
-		}
-	}
-
-	impl<T: Config> Pallet<T> {
-		// #[pallet::weight(10_000)]
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
-            if !<ValidatorsRegistered<T>>::contains_key(account.clone()) {
+			if !<ValidatorsRegistered<T>>::contains_key(account.clone()) {
 				<ValidatorsRegistered<T>>::insert(&account, ());
 			} else {
 				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
@@ -174,8 +147,7 @@ pub mod pallet {
 			Ok(())
 		}
 
-		// #[pallet::weight(T::WeightInfo::register_delegator() + *stake)]
-		pub fn register_delegator(origin: OriginFor<T>, stake: u32) -> DispatchResult {
+		pub fn register_delegator(origin: OriginFor<T>, stake: T::StakeAmount) -> DispatchResult {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
@@ -189,13 +161,38 @@ pub mod pallet {
 
 		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
 			let account = ensure_signed(origin)?;
+
+			// make sure that delegator exist & make sure that validator exists
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
-				<ValidatorsToVotes<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
+				if <ValidatorsRegistered<T>>::contains_key(validator.clone()) {
+					<ValidatorsToVotes<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
+				} else {
+					// errors
+				}
 			} else {
 				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
 			}
 
 			Ok(())
+		}
+	}
+
+	impl<T: Config> Pallet<T> {
+		// A function to get you an account id for the current block author.
+		pub fn find_author() -> Option<T::AccountId> {
+			// If you want to see a realistic example of the `FindAuthor` interface, see
+			// `pallet-authorship`.
+			T::FindAuthor::find_author::<'_, Vec<_>>(Default::default())
+		}
+	}
+
+	#[pallet::hooks]
+	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
+			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
+			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
+				// refresh validators
+			}
 		}
 	}
 }
