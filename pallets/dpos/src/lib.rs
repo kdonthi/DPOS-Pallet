@@ -17,10 +17,12 @@ mod benchmarking;
 #[frame_support::pallet(dev_mode)]
 pub mod pallet {
 	use frame::traits::AtLeast32BitUnsigned;
+	use frame_benchmarking::account;
 	use frame_support::{
 		pallet_prelude::*,
-		traits::{fungible, FindAuthor},
+		traits::{fungible::{self, hold::Mutate}, FindAuthor},
 	};
+	use frame_support::traits::tokens::Balance;
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::generic::BlockId::Number;
 	use sp_runtime::traits::BlockNumber;
@@ -151,6 +153,7 @@ pub mod pallet {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
+				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
 				<DelegatorsRegistered<T>>::insert(&account, stake); // TODO fix
 			} else {
 				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
