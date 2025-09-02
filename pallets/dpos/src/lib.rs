@@ -16,6 +16,7 @@ mod benchmarking;
 // https://paritytech.github.io/polkadot-sdk/master/frame_support/attr.pallet.html#dev-mode-palletdev_mode
 #[frame_support::pallet(dev_mode)]
 pub mod pallet {
+	use std::ptr::addr_of_mut;
 	use frame::traits::AtLeast32BitUnsigned;
 	use frame_benchmarking::account;
 	use frame_support::{
@@ -23,13 +24,15 @@ pub mod pallet {
 		traits::{fungible::{self, hold::Mutate}, FindAuthor},
 	};
 	use frame_support::dispatch::RawOrigin::Root;
-	use frame_support::traits::tokens::Balance;
+	use frame_support::traits::tokens::{Balance, Precision};
 	use frame_system::Key;
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::generic::BlockId::Number;
 	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
+	use sp_runtime::traits::Zero;
+
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -79,8 +82,6 @@ pub mod pallet {
 		type RuntimeHoldReason: From<HoldReason>;
 
 		type VoteCount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned; // TODO make this more?
-
-		type StakeAmount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned + Zero + Into<BalanceOf<Self>>; // make this more than u32?
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -104,17 +105,17 @@ pub mod pallet {
 	pub type ValidatorsRegisteredCount<T> = StorageValue<Value = u32, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
-	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
 	#[pallet::storage]
-	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
 	#[pallet::storage]
 	pub type ValidatorsByDelegatorsVoted<T: Config> = StorageDoubleMap<
 		_,
 		Blake2_128Concat, T::AccountId, // validator
 		Blake2_128Concat, T::AccountId, // delegator
-		T::StakeAmount,
+		BalanceOf<T>,
 	>;
 
 
@@ -179,7 +180,7 @@ pub mod pallet {
 			Ok(())
 		}
 
-		pub fn register_delegator(origin: OriginFor<T>, stake: T::StakeAmount) -> DispatchResult {
+		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
@@ -192,6 +193,18 @@ pub mod pallet {
 			Ok(())
 		}
 
+		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
+			let account = ensure_signed(origin)?;
+			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
+				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::BestEffort)?;
+				<DelegatorsRegistered<T>>::insert(account.clone(), balance - amount_released);
+			} else {
+				return Err(Error::<T>::DelegatorNotRegistered.into());
+			}
+
+			Ok(())
+		}
+
 		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
@@ -199,7 +212,7 @@ pub mod pallet {
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
 				let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
 				if validators_registered.contains(&validator) {
-					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
+					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
 				} else {
 					return Err(Error::<T>::ValidatorNotRegistered.into())
 				}
@@ -213,7 +226,7 @@ pub mod pallet {
 
 	impl<T: Config> Pallet<T> {
 		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
-			let mut validators: Vec<(T::AccountId, T::StakeAmount)> = ValidatorsToStake::<T>::iter().collect();
+			let mut validators: Vec<(T::AccountId, BalanceOf<T>)> = ValidatorsToStake::<T>::iter().collect();
 			validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
 			validators.into_iter()
 				.take(n as usize)
@@ -244,7 +257,7 @@ pub mod pallet {
 				// clear sets
 				let max_validators = T::MaxValidators::get();
 				ValidatorsRegistered::<T>::put(BoundedVec::default());
-				ValidatorsToStake::<T>::clear(max_validators, None);
+				let _ = ValidatorsToStake::<T>::clear(max_validators, None);
 				ValidatorsRegisteredCount::<T>::put(0);
 			}
 
