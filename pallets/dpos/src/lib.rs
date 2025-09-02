@@ -22,14 +22,14 @@ pub mod pallet {
 		pallet_prelude::*,
 		traits::{fungible::{self, hold::Mutate}, FindAuthor},
 	};
+	use frame_support::dispatch::RawOrigin::Root;
 	use frame_support::traits::tokens::Balance;
+	use frame_system::Key;
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::generic::BlockId::Number;
 	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::TransactionalError;
 	use sp_std::prelude::*;
-	use crate::mock::MaxValidators;
-	use crate::mock::RuntimeCall::Balances;
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -96,17 +96,30 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
 	#[pallet::storage]
 	pub type Something<T> = StorageValue<Value = u32>; // TODO bN?
-	#[pallet::storage]
-	pub type ValidatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = ()>;
 
 	#[pallet::storage]
-	pub type ActiveValidators<T: Config> = StorageMap<Key = T::AccountId, Value = ()>;
+	pub type CurrentValidators<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxActiveValidators>, QueryKind = ValueQuery>;
+
+	#[pallet::storage]
+	pub type ValidatorsRegistered<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxValidators>, QueryKind = ValueQuery>;
+
+	#[pallet::storage]
+	pub type ValidatorsRegisteredCount<T> = StorageValue<Value = u32, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
 	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
 
 	#[pallet::storage]
 	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = T::StakeAmount>;
+
+	#[pallet::storage]
+	pub type ValidatorsByDelegatorsVoted<T: Config> = StorageDoubleMap<
+		_,
+		Blake2_128Concat, T::AccountId, // validator
+		Blake2_128Concat, T::AccountId, // delegator
+		T::StakeAmount,
+	>;
+
 
 
 	/// Pallets use events to inform users when important changes are made.
@@ -147,10 +160,15 @@ pub mod pallet {
 		}
 
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
-			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
-			if !<ValidatorsRegistered<T>>::contains_key(account.clone()) {
-				<ValidatorsRegistered<T>>::insert(&account, ());
+			let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
+			if !validators_registered.contains(&account)  {
+				<ValidatorsRegistered<T>>::mutate(|val| {
+					val.try_push(account).map_err(|_| Error::<T>::TooManyValidators)
+				})?;
+				<ValidatorsRegisteredCount<T>>::mutate(|val| {
+					*val += 1;
+				});
 			} else {
 				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
 			}
@@ -176,7 +194,8 @@ pub mod pallet {
 
 			// make sure that delegator exist & make sure that validator exists
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
-				if <ValidatorsRegistered<T>>::contains_key(validator.clone()) {
+				let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
+				if validators_registered.contains(&validator) {
 					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
 				} else {
 					// errors
@@ -190,6 +209,17 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
+		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
+			let mut validators: Vec<(T::AccountId, T::StakeAmount)> = ValidatorsToStake::<T>::iter().collect();
+			validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
+			validators.into_iter()
+				.take(n as usize)
+				.map(|(a,b)| a)
+				.collect()
+		}
+	}
+
+	impl<T: Config> Pallet<T> {
 		// A function to get you an account id for the current block author.
 		pub fn find_author() -> Option<T::AccountId> {
 			// If you want to see a realistic example of the `FindAuthor` interface, see
@@ -198,21 +228,31 @@ pub mod pallet {
 		}
 	}
 
+	// #[pallet::genesis_config]
+	// pub struct GenesisConfig<T: Config> {
+	// 	pub initial_validators: Vec<T::AccountId>
+	// }
+
+
+
+
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
-			// set new valid validators
-
-
-			// what do we assume
 			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
-			let max_active_validators = T::MaxActiveValidators::get();
-			let max_validators = T::MaxValidators::get();
 
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
-				ActiveValidators::<T>::clear(max_active_validators, None);
+				// update validator set
+				let max_active_validators = T::MaxActiveValidators::get();
+				Self::force_report_new_validators(Root, Self::get_top_n_validators(max_active_validators as i32)); // dispatch?
+
+				// set new valid validators
+				let max_validators = T::MaxValidators::get();
+				ValidatorsRegistered::<T>::put(BoundedVec::default());
 				ValidatorsToStake::<T>::clear(max_validators, None);
 			}
+
+			Weight::zero() // TODO what do we do here?
 		}
 	}
 
