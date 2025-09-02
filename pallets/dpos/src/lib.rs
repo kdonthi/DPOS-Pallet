@@ -30,7 +30,6 @@ pub mod pallet {
 	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
-	use crate::Error::InvalidRequest;
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -99,9 +98,6 @@ pub mod pallet {
 	pub type Something<T> = StorageValue<Value = u32>; // TODO bN?
 
 	#[pallet::storage]
-	pub type CurrentValidators<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxActiveValidators>, QueryKind = ValueQuery>;
-
-	#[pallet::storage]
 	pub type ValidatorsRegistered<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxValidators>, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
@@ -136,7 +132,11 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
 	#[pallet::error]
 	pub enum Error<T> {
-		InvalidRequest(&str),
+		ValidatorNotRegistered,
+		DelegatorNotRegistered,
+		ValidatorAlreadyRegistered,
+		DelegatorAlreadyRegistered,
+		AlreadyVoted,
 		TooManyValidators,
 	}
 
@@ -164,6 +164,11 @@ pub mod pallet {
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
+			let validators = <ValidatorsRegistered<T>>::get();
+			if validators.contains(&account) {
+				return Err(Error::<T>::ValidatorAlreadyRegistered.into());
+			}
+
 			<ValidatorsRegistered<T>>::mutate(|val| {
 				val.try_push(account).map_err(|_| Error::<T>::TooManyValidators)
 			})?;
@@ -178,12 +183,10 @@ pub mod pallet {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
-				if let Err(error) = T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into()) {
-					return Err(DispatchError::Token(TokenError::BelowMinimum))
-				}
+				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
 				<DelegatorsRegistered<T>>::insert(&account, stake);
 			} else {
-				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
+				return Err(Error::<T>::DelegatorAlreadyRegistered.into());
 			}
 
 			Ok(())
@@ -198,10 +201,10 @@ pub mod pallet {
 				if validators_registered.contains(&validator) {
 					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
 				} else {
-					return Err(DispatchError::Module(ModuleError::))
+					return Err(Error::<T>::ValidatorNotRegistered.into())
 				}
 			} else {
-				return Err(DispatchError::CannotLookup)
+				return Err(Error::<T>::DelegatorNotRegistered.into())
 			}
 
 			Ok(())
@@ -228,28 +231,21 @@ pub mod pallet {
 		}
 	}
 
-	// #[pallet::genesis_config]
-	// pub struct GenesisConfig<T: Config> {
-	// 	pub initial_validators: Vec<T::AccountId>
-	// }
-
-
-
-
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
 			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
-
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
 				// update validator set
 				let max_active_validators = T::MaxActiveValidators::get();
-				Self::force_report_new_validators(Root, Self::get_top_n_validators(max_active_validators as i32)); // dispatch?
+				let top_n_validators = Self::get_top_n_validators(max_active_validators as i32);
+				T::ReportNewValidatorSet::report_new_validator_set(top_n_validators); // dispatch?
 
-				// set new valid validators
+				// clear sets
 				let max_validators = T::MaxValidators::get();
 				ValidatorsRegistered::<T>::put(BoundedVec::default());
 				ValidatorsToStake::<T>::clear(max_validators, None);
+				ValidatorsRegisteredCount::<T>::put(0);
 			}
 
 			Weight::zero() // TODO what do we do here?
