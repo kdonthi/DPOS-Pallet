@@ -28,8 +28,9 @@ pub mod pallet {
 	use frame_system::pallet_prelude::*;
 	use sp_runtime::generic::BlockId::Number;
 	use sp_runtime::traits::BlockNumber;
-	use sp_runtime::TransactionalError;
+	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
+	use crate::Error::InvalidRequest;
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -135,6 +136,7 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
 	#[pallet::error]
 	pub enum Error<T> {
+		InvalidRequest(&str),
 		TooManyValidators,
 	}
 
@@ -161,17 +163,13 @@ pub mod pallet {
 
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
-			let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
-			if !validators_registered.contains(&account)  {
-				<ValidatorsRegistered<T>>::mutate(|val| {
-					val.try_push(account).map_err(|_| Error::<T>::TooManyValidators)
-				})?;
-				<ValidatorsRegisteredCount<T>>::mutate(|val| {
-					*val += 1;
-				});
-			} else {
-				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
-			}
+
+			<ValidatorsRegistered<T>>::mutate(|val| {
+				val.try_push(account).map_err(|_| Error::<T>::TooManyValidators)
+			})?;
+			<ValidatorsRegisteredCount<T>>::mutate(|val| {
+				*val += 1;
+			});
 
 			Ok(())
 		}
@@ -180,8 +178,10 @@ pub mod pallet {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
-				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
-				<DelegatorsRegistered<T>>::insert(&account, stake); // TODO fix
+				if let Err(error) = T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into()) {
+					return Err(DispatchError::Token(TokenError::BelowMinimum))
+				}
+				<DelegatorsRegistered<T>>::insert(&account, stake);
 			} else {
 				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
 			}
@@ -198,10 +198,10 @@ pub mod pallet {
 				if validators_registered.contains(&validator) {
 					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(T::StakeAmount::zero()) + votes));
 				} else {
-					// errors
+					return Err(DispatchError::Module(ModuleError::))
 				}
 			} else {
-				return Err(DispatchError::Transactional(TransactionalError::LimitReached)) // TODO right error?
+				return Err(DispatchError::CannotLookup)
 			}
 
 			Ok(())
