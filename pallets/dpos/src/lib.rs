@@ -27,11 +27,14 @@ pub mod pallet {
 	use frame_support::traits::tokens::{Balance, Precision};
 	use frame_system::Key;
 	use frame_system::pallet_prelude::*;
+	use sp_core::bytes::deserialize_check_len;
 	use sp_runtime::generic::BlockId::Number;
 	use sp_runtime::traits::BlockNumber;
 	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
 	use sp_runtime::traits::Zero;
+	use frame_support::traits::fungible::{Mutate as FungibleMutate};
+
 
 
 	pub trait ReportNewValidatorSet<AccountId> {
@@ -65,7 +68,8 @@ pub mod pallet {
 
 		type MaxActiveValidators: Get<u32>;
 
-		type MaxDelegators: Get<u32>;
+		type MaxDelegatorsPerValidator: Get<u32>;
+
 
 		/// The number of blocks to get new validators in.
 		type ValidatorRefreshBlockCount: Get<u8>;
@@ -82,6 +86,10 @@ pub mod pallet {
 		type RuntimeHoldReason: From<HoldReason>;
 
 		type VoteCount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned; // TODO make this more?
+
+		type BlockValidatorReward: Get<BalanceOf<Self>>;
+
+		type BlockDelegatorsReward: Get<BalanceOf<Self>>;
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -111,12 +119,16 @@ pub mod pallet {
 	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
 	#[pallet::storage]
-	pub type ValidatorsByDelegatorsVoted<T: Config> = StorageDoubleMap<
-		_,
-		Blake2_128Concat, T::AccountId, // validator
-		Blake2_128Concat, T::AccountId, // delegator
-		BalanceOf<T>,
+	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
+
+	#[pallet::storage]
+	pub type ValidatorDelegators<T: Config> = StorageMap<
+		Key = T::AccountId, // validator
+		Value = BoundedVec<(T::AccountId, BalanceOf<T>), T::MaxDelegatorsPerValidator>, // Vec<Delegator, AmountStaked>
 	>;
+
+	#[pallet::storage]
+	pub type DelegatorsVoted<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>;
 
 
 
@@ -139,6 +151,7 @@ pub mod pallet {
 		DelegatorAlreadyRegistered,
 		AlreadyVoted,
 		TooManyValidators,
+		TooManyDelegators,
 	}
 
 	/// Dispatchable functions allows users to interact with the pallet and invoke state changes.
@@ -208,11 +221,19 @@ pub mod pallet {
 		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
+			if <DelegatorsVoted<T>>::contains_key(&account) {
+				return Err(Error::<T>::AlreadyVoted.into())
+			}
+
 			// make sure that delegator exist & make sure that validator exists
-			if let Some(votes) = <DelegatorsRegistered<T>>::get(account.clone()) {
+			if let Some(votes) = <DelegatorsRegistered<T>>::get(&account) {
 				let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
 				if validators_registered.contains(&validator) {
-					<ValidatorsToStake<T>>::mutate(validator, |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
+					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
+					<ValidatorDelegators<T>>::mutate(validator, |b| {
+						let vec = b.get_or_insert_with(|| BoundedVec::new());
+						vec.try_push((account, votes)).map_err(|_| Error::<T>::TooManyDelegators);
+					})
 				} else {
 					return Err(Error::<T>::ValidatorNotRegistered.into())
 				}
@@ -233,6 +254,28 @@ pub mod pallet {
 				.map(|(a,b)| a)
 				.collect()
 		}
+
+		pub fn try_send_rewards(validator: T::AccountId) -> DispatchResult {
+			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
+				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
+				for (_, balance) in &delegators {
+					total_balance += *balance;
+				}
+				if total_balance == BalanceOf::<T>::zero() {
+					return Ok(());
+				}
+
+				let total_reward = T::BlockDelegatorsReward::get();
+				for (account_id, balance) in &delegators {
+					let percentage = sp_runtime::Permill::from_rational(*balance, total_balance);
+					let reward = percentage * total_reward;
+					T::NativeBalance::mint_into(account_id, reward)?;
+				}
+				Ok(())
+			} else {
+				Err(Error::<T>::ValidatorNotRegistered.into())
+			}
+		}
 	}
 
 	impl<T: Config> Pallet<T> {
@@ -247,6 +290,10 @@ pub mod pallet {
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
+			if let Some(author) = Self::find_author() {
+				Self::try_send_rewards(author).expect("error sending rewards");
+			}
+
 			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
 				// update validator set
@@ -257,8 +304,9 @@ pub mod pallet {
 				// clear sets
 				let max_validators = T::MaxValidators::get();
 				ValidatorsRegistered::<T>::put(BoundedVec::default());
-				let _ = ValidatorsToStake::<T>::clear(max_validators, None);
+				ValidatorsToStake::<T>::clear(max_validators, None); // unused variable
 				ValidatorsRegisteredCount::<T>::put(0);
+				ValidatorDelegators::<T>::clear(max_validators, None); // unused variable
 			}
 
 			Weight::zero() // TODO what do we do here?
