@@ -138,7 +138,9 @@ pub mod pallet {
 	#[pallet::generate_deposit(pub(super) fn deposit_event)]
 	pub enum Event<T: Config> {
 		/// We usually use passive tense for events.
-		SomethingStored { something: u32, who: T::AccountId },
+		ValidatorStored { who: T::AccountId },
+		Vote { validator: T::AccountId, delegator: T::AccountId, stake: BalanceOf<T> },
+		StakeUpdated { who: T::AccountId, new_stake: BalanceOf<T> }
 	}
 
 	/// Errors inform users that something went wrong.
@@ -184,11 +186,14 @@ pub mod pallet {
 			}
 
 			<ValidatorsRegistered<T>>::mutate(|val| {
-				val.try_push(account).map_err(|_| Error::<T>::TooManyValidators)
+				val.try_push(account.clone()).map_err(|_| Error::<T>::TooManyValidators)
 			})?;
 			<ValidatorsRegisteredCount<T>>::mutate(|val| {
 				*val += 1;
 			});
+
+			Self::deposit_event(Event::ValidatorStored {who: account});
+
 
 			Ok(())
 		}
@@ -199,9 +204,12 @@ pub mod pallet {
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
 				<DelegatorsRegistered<T>>::insert(&account, stake);
+
+				Self::deposit_event(Event::StakeUpdated {who: account, new_stake: stake});
 			} else {
 				return Err(Error::<T>::DelegatorAlreadyRegistered.into());
 			}
+
 
 			Ok(())
 		}
@@ -210,7 +218,10 @@ pub mod pallet {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
 				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::BestEffort)?;
-				<DelegatorsRegistered<T>>::insert(account.clone(), balance - amount_released);
+				let new_stake = balance - amount_released;
+				<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
+
+				Self::deposit_event(Event::StakeUpdated {who: account, new_stake });
 			} else {
 				return Err(Error::<T>::DelegatorNotRegistered.into());
 			}
@@ -229,11 +240,13 @@ pub mod pallet {
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(&account) {
 				let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
 				if validators_registered.contains(&validator) {
-					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
-					<ValidatorDelegators<T>>::mutate(validator, |b| {
+					<ValidatorDelegators<T>>::try_mutate(validator.clone(), |b| {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
-						vec.try_push((account, votes)).map_err(|_| Error::<T>::TooManyDelegators);
-					})
+						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
+					})?;
+					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
+
+					Self::deposit_event(Event::Vote { validator, delegator: account, stake: votes });
 				} else {
 					return Err(Error::<T>::ValidatorNotRegistered.into())
 				}
