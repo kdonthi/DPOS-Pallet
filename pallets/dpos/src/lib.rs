@@ -72,7 +72,7 @@ pub mod pallet {
 
 
 		/// The number of blocks to get new validators in.
-		type ValidatorRefreshBlockCount: Get<u8>;
+		type ValidatorEra: Get<u8>;
 
 		/// Find the author of a block. A fake provide for this type is provided in the runtime. You
 		/// can use a similar mechanism in your tests.
@@ -84,8 +84,6 @@ pub mod pallet {
 
 		/// Overarching hold reason.
 		type RuntimeHoldReason: From<HoldReason>;
-
-		type VoteCount: Parameter + Member + CheckedSub + CheckedAdd + AtLeast32BitUnsigned; // TODO make this more?
 
 		type BlockValidatorReward: Get<BalanceOf<Self>>;
 
@@ -203,9 +201,12 @@ pub mod pallet {
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
-				<DelegatorsRegistered<T>>::insert(&account, stake);
+				<DelegatorsRegistered<T>>::mutate(&account, |s| {
+					let new_stake = s.clone().unwrap_or(BalanceOf::<T>::zero()) + stake;
+					*s = Some(new_stake.clone());
+					Self::deposit_event(Event::StakeUpdated {who: account.clone(), new_stake });
+				});
 
-				Self::deposit_event(Event::StakeUpdated {who: account, new_stake: stake});
 			} else {
 				return Err(Error::<T>::DelegatorAlreadyRegistered.into());
 			}
@@ -269,6 +270,7 @@ pub mod pallet {
 		}
 
 		pub fn try_send_rewards(validator: T::AccountId) -> DispatchResult {
+			T::NativeBalance::mint_into(&validator, T::BlockValidatorReward::get())?;
 			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
 				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
 				for (_, balance) in &delegators {
@@ -307,7 +309,7 @@ pub mod pallet {
 				Self::try_send_rewards(author).expect("error sending rewards");
 			}
 
-			let refresh_interval: u8 = T::ValidatorRefreshBlockCount::get();
+			let refresh_interval: u8 = T::ValidatorEra::get();
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
 				// update validator set
 				let max_active_validators = T::MaxActiveValidators::get();
