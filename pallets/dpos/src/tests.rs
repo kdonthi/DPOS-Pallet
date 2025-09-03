@@ -42,7 +42,7 @@ fn stake() {
 		assert_err!(Dpos::stake(origin.clone(), 0), Error::<Test>::NoStakeSpecified);
 
 		assert_ok!(Balances::mint_into(&account_id, 5));
-		assert!(Dpos::stake(origin.clone(), 10).is_err());
+		assert_err!(Dpos::stake(origin.clone(), 10), sp_runtime::TokenError::FundsUnavailable);
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
 
 		info!("{}", Balances::reserved_balance(&account_id));
@@ -120,10 +120,12 @@ fn vote_count() {
 		assert_ok!(Dpos::register_validator(validator_2));
 
 		let invalid_address = 12 as AccountId;
-		// not a real validator
-		assert!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address).is_err());
+		// not a real delegator (account 0 wasn't staked)
+		assert_err!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address), Error::<Test>::DelegatorNotRegistered);
 		// not a real delegator
-		assert!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id).is_err());
+		assert_err!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id), Error::<Test>::DelegatorNotRegistered);
+		// real delegator voting for invalid validator
+		assert_err!(Dpos::vote(RuntimeOrigin::signed(1 as AccountId), invalid_address), Error::<Test>::ValidatorNotRegistered);
 
 		for i in 1..3 {
 			let delegator_id = RuntimeOrigin::signed(i as AccountId);
@@ -183,7 +185,7 @@ fn vote_errors() {
 		}
 
 		let delegator = RuntimeOrigin::signed(3 as AccountId);
-		assert!(Dpos::vote(delegator, validator_id).is_err());
+		assert_err!(Dpos::vote(delegator, validator_id), Error::<Test>::TooManyDelegators);
 	})
 }
 
