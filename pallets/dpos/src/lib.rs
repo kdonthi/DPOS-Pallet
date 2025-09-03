@@ -318,7 +318,6 @@ pub mod pallet {
 
 				// clear sets
 				let max_validators = T::MaxValidators::get();
-				ValidatorsRegistered::<T>::put(BoundedVec::default());
 				ValidatorsToStake::<T>::clear(max_validators, None); // unused variable
 				ValidatorsRegisteredCount::<T>::put(0);
 				ValidatorDelegators::<T>::clear(max_validators, None); // unused variable
