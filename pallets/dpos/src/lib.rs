@@ -153,7 +153,6 @@ pub mod pallet {
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
 		/// Force update the validator set (root only).
-		#[pallet::weight(10_000)]
 		pub fn force_report_new_validators(
 			origin: OriginFor<T>,
 			new_set: Vec<T::AccountId>,

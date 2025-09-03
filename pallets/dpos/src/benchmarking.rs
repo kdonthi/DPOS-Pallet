@@ -18,22 +18,6 @@ mod benchmarks {
 	use super::*;
 
 	#[benchmark]
-	fn force_report_new_validators(
-		v: Linear<1, { T::MaxValidators::get() - 1 }>,
-	) {
-		let mut new_set = Vec::new();
-		for i in 0..v {
-			let validator: T::AccountId = account("validator", i, 0);
-			new_set.push(validator);
-		}
-
-		#[extrinsic_call]
-		force_report_new_validators(RawOrigin::Root, new_set.clone());
-
-		assert_eq!(new_set.len(), v as usize);
-	}
-
-	#[benchmark]
 	fn register_validator() {
 		let validator: T::AccountId = whitelisted_caller();
 		fund_account::<T>(&validator, 100);

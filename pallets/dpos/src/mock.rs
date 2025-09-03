@@ -99,16 +99,6 @@ parameter_types! {
 	pub const MaxValidators: u32 = 10;
 }
 
-pub struct AlwaysSeven;
-impl FindAuthor<AccountId> for AlwaysSeven {
-	fn find_author<'a, I>(_: I) -> Option<AccountId>
-	where
-		I: 'a + IntoIterator<Item = ([u8; 4], &'a [u8])>,
-	{
-		Some(7)
-	}
-}
-
 pub struct BlockNumberFromValidators;
 impl FindAuthor<AccountId> for BlockNumberFromValidators {
 	fn find_author<'a, I>(_: I) -> Option<AccountId>
