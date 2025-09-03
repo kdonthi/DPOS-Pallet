@@ -82,8 +82,10 @@ pub mod pallet {
 		/// Overarching hold reason.
 		type RuntimeHoldReason: From<HoldReason>;
 
+		/// The reward a validator gets for each block.
 		type BlockValidatorReward: Get<BalanceOf<Self>>;
 
+		/// The reward all delegators share (rewarded proportional to their stake) fpr eacj block.
 		type BlockDelegatorsReward: Get<BalanceOf<Self>>;
 	}
 
@@ -99,24 +101,30 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#storage
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
 
+	/// The amount of stake/votes each validator holds towards them.
 	#[pallet::storage]
 	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
+	/// A map of the validator to the individual delegators who voted towards them and with what stake.
 	#[pallet::storage]
 	pub type ValidatorDelegators<T: Config> = StorageMap<
 		Key = T::AccountId, // validator
 		Value = BoundedVec<(T::AccountId, BalanceOf<T>), T::MaxDelegatorsPerValidator>, // Vec<Delegator, AmountStaked>
 	>;
 
+	/// A map of delegators to their stakes.
 	#[pallet::storage]
-	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
+	pub type DelegatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
+	/// A map of delegators to the validator they have staked towards.
 	#[pallet::storage]
 	pub type DelegatorsToValidator<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
 
+	/// Value of the maximum delegators each validator can have.
 	#[pallet::storage]
 	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
 
+	/// A map of the accounts to the rewards they have collected over an era (so the rewards can be batched).
 	#[pallet::storage]
 	pub type RewardsPerEra<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
@@ -153,7 +161,7 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#dispatchables
 	#[pallet::call]
 	impl<T: Config> Pallet<T> {
-		/// An example of directly updating the authorities into [`Config::ReportNewValidatorSet`].
+		/// Force update the validator set (root only).
 		#[pallet::weight(10_000)]
 		pub fn force_report_new_validators(
 			origin: OriginFor<T>,
@@ -168,6 +176,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Register as a validator candidate.
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
@@ -181,16 +190,16 @@ pub mod pallet {
 			Ok(())
 		}
 
-		// do we let people satke more?
+		/// Stake tokens to become a delegator.
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
 			if stake.is_zero() {
 				return Err(Error::<T>::NoStakeSpecified.into())
 			}
 			let account = ensure_signed(origin)?;
-			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
+			if !<DelegatorsToStake<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
-				<DelegatorsRegistered<T>>::mutate(&account, |s| {
+				<DelegatorsToStake<T>>::mutate(&account, |s| {
 					let current_stake = s.clone().unwrap_or(BalanceOf::<T>::zero());
 					let new_stake = current_stake.checked_add(&stake).unwrap_or(current_stake);
 					*s = Some(new_stake.clone());
@@ -204,16 +213,16 @@ pub mod pallet {
 			Ok(())
 		}
 
-		// TODO your vote to someone also changes x
+		/// Unstake tokens and release them from hold.
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
-			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
+			if let Some(balance) = <DelegatorsToStake<T>>::get(&account) {
 				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::Exact)?;
 				let new_stake = balance.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
 				if new_stake != BalanceOf::<T>::zero() {
-					<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
+					<DelegatorsToStake<T>>::insert(account.clone(), new_stake.clone());
 				} else {
-					<DelegatorsRegistered<T>>::remove(account.clone());
+					<DelegatorsToStake<T>>::remove(account.clone());
 				}
 
 				<ValidatorsToStake<T>>::mutate(account.clone(), |v| {
@@ -228,6 +237,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Vote for a validator with your staked tokens.
 		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
@@ -236,7 +246,7 @@ pub mod pallet {
 			}
 
 			// make sure that delegator exist & make sure that validator exists
-			if let Some(votes) = <DelegatorsRegistered<T>>::get(&account) {
+			if let Some(votes) = <DelegatorsToStake<T>>::get(&account) {
 				if <ValidatorsToStake<T>>::contains_key(&validator) {
 					<ValidatorDelegators<T>>::try_mutate(validator.clone(), |b| {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
@@ -258,6 +268,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Remove your vote from the current validator.
 		pub fn unvote(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
@@ -293,6 +304,7 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
+		/// Get the top N validators by stake amount.
 		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
 			let mut validators: Vec<(T::AccountId, BalanceOf<T>)> = ValidatorsToStake::<T>::iter().collect();
 			validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
@@ -302,6 +314,7 @@ pub mod pallet {
 				.collect()
 		}
 
+		/// Distribute accumulated rewards and clear the rewards storage.
 		pub fn send_and_flush_rewards() -> DispatchResult {
 			let mut count  = 0;
 			for (acc, balance) in RewardsPerEra::<T>::iter() {
@@ -313,6 +326,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		/// Store rewards for a validator and their delegators for the current block.
 		pub fn store_rewards(validator: T::AccountId) -> DispatchResult {
 			RewardsPerEra::<T>::mutate(&validator, |v| {
 				*v = v.checked_add(&T::BlockValidatorReward::get()).unwrap_or(*v);
@@ -355,7 +369,7 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
-		// A function to get you an account id for the current block author.
+		/// Find the account ID of the current block author.
 		pub fn find_author() -> Option<T::AccountId> {
 			// If you want to see a realistic example of the `FindAuthor` interface, see
 			// `pallet-authorship`.

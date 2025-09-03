@@ -53,8 +53,8 @@ fn stake() {
 		assert_ok!(Balances::mint_into(&account_id, 5));
 		assert_ok!(Dpos::stake(origin.clone(), 10));
 
-		assert!(<DelegatorsRegistered<Test>>::contains_key(&account_id));
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 10);
+		assert!(<DelegatorsToStake<Test>>::contains_key(&account_id));
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 10);
 	});
 }
 
@@ -82,23 +82,23 @@ fn release_stake() {
 		assert_ok!(Balances::mint_into(&account_id, 5));
 		assert_ok!(Dpos::stake(origin.clone(), 5));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 5);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 5);
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 5);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 2));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 3);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 3);
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 3);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 2));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 1);
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 1);
 
 		assert_err!(Dpos::unstake(origin.clone(), 2), FundsUnavailable);
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 1);
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 1);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 1));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id), None);
+		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id), None);
 	});
 }
 
@@ -200,11 +200,11 @@ fn rewards() {
 
 		let delegator_1 = instantiate_test_account_with_funds(0 as AccountId, 10);
 		assert_ok!(Dpos::stake(delegator_1.clone(), 10));
-		assert!(<DelegatorsRegistered<Test>>::get(0 as AccountId).is_some());
+		assert!(<DelegatorsToStake<Test>>::get(0 as AccountId).is_some());
 
 		let delegator_2 = instantiate_test_account_with_funds(1 as AccountId, 20);
 		assert_ok!(Dpos::stake(delegator_2, 20));
-		assert!(<DelegatorsRegistered<Test>>::get(1 as AccountId).is_some());
+		assert!(<DelegatorsToStake<Test>>::get(1 as AccountId).is_some());
 
 		let validator_1_id = 10 as AccountId;
 		let validator_1 = instantiate_test_account(validator_1_id);
