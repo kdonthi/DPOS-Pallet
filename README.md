@@ -2,6 +2,8 @@
 
 **PBA Assignment - Challenge Option 1: Direct Delegation Proof of Stake**
 
+![DPoS System Overview](./images/dpos.png)
+
 This project implements a complete Delegated Proof of Stake consensus mechanism using Substrate FRAME, allowing users to participate as validators or delegators in a stake-weighted block production system.
 
 ## Project Selection
@@ -221,11 +223,6 @@ cargo test -p pallet-dpos
 
 # Run with benchmarks enabled  
 cargo test -p pallet-dpos --features runtime-benchmarks
-
-# Run specific test categories
-cargo test -p pallet-dpos stake          # Staking tests
-cargo test -p pallet-dpos vote_count     # Voting logic tests  
-cargo test -p pallet-dpos rewards        # Reward distribution tests
 ```
 
 #### Full Test Suite
