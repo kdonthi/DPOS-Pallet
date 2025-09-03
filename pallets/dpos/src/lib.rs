@@ -80,7 +80,7 @@ pub mod pallet {
 		type BlockDelegatorsReward: Get<BalanceOf<Self>>;
 
 		/// The minimum a delegator needs to stake in order to join.
-		type MinStakePerDelegator = Get<BalanceOf<Self>>;
+		type MinStakePerDelegator: Get<BalanceOf<Self>>;
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -190,7 +190,7 @@ pub mod pallet {
 			if stake.is_zero() {
 				return Err(Error::<T>::NoStakeSpecified.into())
 			}
-			if let Some(min_stake) = <MinStakePerDelegator<T>>::get() {
+			if let min_stake = T::MinStakePerDelegator::get() {
 				if stake < min_stake {
 					return Err(Error::<T>::StakeTooLow.into())
 				}
