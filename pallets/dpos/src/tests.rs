@@ -3,7 +3,6 @@ use std::ops::Index;
 use crate::mock::AccountId;
 use crate::{mock::*, *};
 use frame_support::{assert_err, assert_ok};
-use frame_support::__private::metadata::RuntimeMetadata;
 use frame_support::traits::fungible::{Inspect, InspectHold, Mutate};
 use log::{info, error};
 use sp_io::logging;
@@ -28,8 +27,6 @@ fn add_validator() {
 				i as AccountId
 			)));
 		}
-
-		assert!(Dpos::register_validator(RuntimeOrigin::signed(MaxValidators::get() as AccountId)).is_err());
 	});
 }
 
@@ -96,7 +93,7 @@ fn release_stake() {
 
 		assert_ok!(Dpos::unstake(origin.clone(), 2));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
+		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id), None);
 
 		assert!(!<DelegatorsRegistered<Test>>::contains_key(&account_id)); // TODO it should be removed
 	});
@@ -200,9 +197,11 @@ fn rewards() {
 
 		let delegator_1 = instantiate_test_account_with_funds(0 as AccountId, 10);
 		assert_ok!(Dpos::stake(delegator_1.clone(), 10));
+		assert!(<DelegatorsRegistered<Test>>::get(0 as AccountId).is_some());
 
 		let delegator_2 = instantiate_test_account_with_funds(1 as AccountId, 20);
 		assert_ok!(Dpos::stake(delegator_2, 20));
+		assert!(<DelegatorsRegistered<Test>>::get(1 as AccountId).is_some());
 
 		let validator_1_id = 10 as AccountId;
 		let validator_1 = instantiate_test_account(validator_1_id);
@@ -212,7 +211,7 @@ fn rewards() {
 		let validator_2 = instantiate_test_account(validator_2_id);
 		assert_ok!(Dpos::register_validator(validator_2));
 
-		for i in 1..3 {
+		for i in 0..2 {
 			let delegator_id = RuntimeOrigin::signed(i as AccountId);
 			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
 		}

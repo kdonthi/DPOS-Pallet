@@ -65,8 +65,6 @@ pub mod pallet {
 		/// The maximum number of authorities that the pallet can hold.
 		type MaxValidators: Get<u32>;
 
-		type MaxActiveValidators: Get<u32>;
-
 		type MaxDelegatorsPerValidator: Get<u32>;
 
 
@@ -193,7 +191,6 @@ pub mod pallet {
 					*s = Some(new_stake.clone());
 					Self::deposit_event(Event::StakeUpdated {who: account.clone(), new_stake });
 				});
-
 			} else {
 				return Err(Error::<T>::DelegatorAlreadyRegistered.into());
 			}
@@ -208,7 +205,11 @@ pub mod pallet {
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
 				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::BestEffort)?;
 				let new_stake = balance - amount_released;
-				<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
+				if new_stake != BalanceOf::<T>::zero() {
+					<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
+				} else {
+					<DelegatorsRegistered<T>>::remove(account.clone());
+				}
 
 				Self::deposit_event(Event::StakeUpdated {who: account, new_stake });
 			} else {
@@ -233,6 +234,7 @@ pub mod pallet {
 						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
 					})?;
 					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
+					<DelegatorsToValidator<T>>::mutate(account.clone(), |b| *b = Some(validator.clone()));
 
 					Self::deposit_event(Event::Vote { validator, delegator: account, stake: votes });
 				} else {
@@ -325,21 +327,16 @@ pub mod pallet {
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
-			if let Some(author) = Self::find_author() {
-				Self::try_send_rewards(author).expect("error sending rewards");
-			}
-
 			let refresh_interval: u8 = T::ValidatorEra::get();
 			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
+				if let Some(author) = Self::find_author() {
+					Self::try_send_rewards(author).expect("error sending rewards");
+				}
+
 				// update validator set
-				let max_active_validators = T::MaxActiveValidators::get();
+				let max_active_validators = T::MaxValidators::get();
 				let top_n_validators = Self::get_top_n_validators(max_active_validators as i32);
 				T::ReportNewValidatorSet::report_new_validator_set(top_n_validators); // dispatch?
-
-				// clear sets
-				let max_validators = T::MaxValidators::get();
-				ValidatorsToStake::<T>::clear(max_validators, None); // unused variable
-				ValidatorDelegators::<T>::clear(max_validators, None); // unused variable
 			}
 
 			Weight::zero() // TODO what do we do here?

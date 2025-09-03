@@ -135,7 +135,6 @@ impl pallet_dpos::Config for Test {
 	// 	MyHoldReason,
 	// 	LinearStoragePrice<MyBaseDeposit, MyByteDeposit, Balance>,
 	// >;
-	type MaxActiveValidators = ConstU32<3>;
 	type MaxDelegatorsPerValidator = ConstU32<2>;
 	type ValidatorEra = ConstU8<2>;
 	type BlockValidatorReward = ConstU128<10>;
