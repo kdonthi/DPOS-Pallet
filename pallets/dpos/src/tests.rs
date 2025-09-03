@@ -52,7 +52,6 @@ fn stake() {
 		info!("{:?}", Balances::locks(&account_id));
 
 		assert_ok!(Balances::mint_into(&account_id, 5));
-		let b = Balances::balance(&account_id);
 		assert_ok!(Dpos::stake(origin, 10));
 
 		assert!(<DelegatorsRegistered<Test>>::contains_key(&account_id));
@@ -98,7 +97,7 @@ fn release_stake() {
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
 
-		assert!(<DelegatorsRegistered<Test>>::contains_key(&account_id));
+		assert!(!<DelegatorsRegistered<Test>>::contains_key(&account_id)); // TODO it should be removed
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
 	});
 }
@@ -159,3 +158,54 @@ fn vote_count() {
 	})
 }
 
+#[test]
+fn vote_errors() {
+	new_test_ext().execute_with(|| {
+		System::set_block_number(1);
+
+		let account_id: AccountId = 0;
+		let origin = instantiate_test_account(account_id);
+		assert_ok!(Dpos::register_validator(origin.clone()));
+
+	})
+}
+
+#[test]
+fn rewards() {
+	new_test_ext().execute_with(|| {
+		System::set_block_number(1);
+
+		let account_id: AccountId = 0;
+		let origin = instantiate_test_account(account_id);
+		assert_ok!(Dpos::register_validator(origin.clone()));
+
+		let delegator_1 = instantiate_test_account_with_funds(0 as AccountId, 10);
+		assert_ok!(Dpos::stake(delegator_1.clone(), 10));
+
+		let delegator_2 = instantiate_test_account_with_funds(1 as AccountId, 20);
+		assert_ok!(Dpos::stake(delegator_2, 20));
+
+		let validator_1_id = 10 as AccountId;
+		let validator_1 = instantiate_test_account(validator_1_id);
+		assert_ok!(Dpos::register_validator(validator_1));
+
+
+		for i in 1..3 {
+			let delegator_id = RuntimeOrigin::signed(i as AccountId);
+			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
+		}
+
+		// nothing updated yet; era has not completed
+		System::set_block_number(2);
+		assert_eq!(Balances::balance(&10), 0); // 10
+		assert_eq!(Balances::balance(&1), 0); // (1/3) * 20
+		assert_eq!(Balances::balance(&2), 0); // (2/3) * 20
+
+		assert_ok!(Dpos::unvote(delegator_1));
+
+		System::set_block_number(2);
+		assert_eq!(Balances::balance(&10), 20);
+		assert_eq!(Balances::balance(&1), (1/3) * 20);
+		assert_eq!(Balances::balance(&2), ((2/3) * 20) + 20); // all of second block rewards went to validator 2
+	})
+}
