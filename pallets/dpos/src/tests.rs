@@ -232,8 +232,8 @@ fn rewards() {
 
 		next_block();
 
-		assert_eq!(Balances::balance(&10), 21); // 20 + 1
-		assert_eq!(Balances::balance(&0), 8); // (1/3) * 20) + 1
-		assert_eq!(Balances::balance(&1), 34); // ((2/3) * 20) + 20 + 1
+		assert_eq!(Balances::balance(&10), 21); // 10 validator + 10 validator reward = 20 + 1 existential = 21
+		assert_eq!(Balances::balance(&0), 7); // (10/30) * 20 = 6 (integer division) + 1 existential = 7  
+		assert_eq!(Balances::balance(&1), 34); // ((20/30) * 20) + 20 = 13 + 20 = 33 + 1 existential = 34
 	})
 }

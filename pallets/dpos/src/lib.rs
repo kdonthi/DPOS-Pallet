@@ -329,8 +329,20 @@ pub mod pallet {
 
 				let total_reward = T::BlockDelegatorsReward::get();
 				for (account_id, balance) in &delegators {
-					let percentage = sp_runtime::Permill::from_rational(*balance, total_balance);
-					let reward = percentage * total_reward;
+					// Convert to u128 for calculations
+					let balance_u128: u128 = (*balance).try_into().unwrap_or(0u128);
+					let total_balance_u128: u128 = total_balance.try_into().unwrap_or(0u128);
+					let total_reward_u128: u128 = total_reward.try_into().unwrap_or(0u128);
+					
+					if total_balance_u128 == 0 {
+						continue; // Skip to avoid division by zero
+					}
+					
+					// Simple integer math: (balance * total_reward) / total_balance
+					let reward_u128 = (balance_u128 * total_reward_u128) / total_balance_u128;
+					let reward: BalanceOf<T> = reward_u128.try_into()
+						.unwrap_or_else(|_| BalanceOf::<T>::zero());
+					
 					RewardsPerEra::<T>::mutate(&account_id, |v| {
 						*v = v.checked_add(&reward).unwrap_or(*v);
 					});
