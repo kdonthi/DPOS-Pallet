@@ -18,7 +18,6 @@ mod benchmarking;
 pub mod pallet {
 	use std::ptr::addr_of_mut;
 	use frame::traits::AtLeast32BitUnsigned;
-	use frame_benchmarking::account;
 	use frame_support::{
 		pallet_prelude::*,
 		traits::{fungible::{self, hold::Mutate}, FindAuthor},
@@ -342,7 +341,7 @@ pub mod pallet {
 			if bounded_validators.len() < self.initial_validators.len() {
 				log::warn!(target: "dpos", "more validators configured than expected");
 			}
-			
+
 			ValidatorsRegistered::<T>::put(bounded_validators);
 		}
 	}
