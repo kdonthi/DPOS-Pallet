@@ -33,7 +33,6 @@ fn add_validator() {
 	});
 }
 
-// partial stake?
 #[test]
 fn stake() {
 	new_test_ext().execute_with(|| {
@@ -44,6 +43,8 @@ fn stake() {
 		let origin = instantiate_test_account(account_id);
 		assert_ok!(Dpos::register_validator(origin.clone()));
 
+		assert_err!(Dpos::stake(origin.clone(), 0), Error::<Test>::NoStakeSpecified);
+
 		assert_ok!(Balances::mint_into(&account_id, 5));
 		assert!(Dpos::stake(origin.clone(), 10).is_err());
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
@@ -52,7 +53,7 @@ fn stake() {
 		info!("{:?}", Balances::locks(&account_id));
 
 		assert_ok!(Balances::mint_into(&account_id, 5));
-		assert_ok!(Dpos::stake(origin, 10));
+		assert_ok!(Dpos::stake(origin.clone(), 10));
 
 		assert!(<DelegatorsRegistered<Test>>::contains_key(&account_id));
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 10);
@@ -98,7 +99,6 @@ fn release_stake() {
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
 
 		assert!(!<DelegatorsRegistered<Test>>::contains_key(&account_id)); // TODO it should be removed
-		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
 	});
 }
 
@@ -168,7 +168,7 @@ fn vote_errors() {
 		assert_ok!(Dpos::register_validator(origin.clone()));
 
 		let delegator = instantiate_test_account_with_funds(200 as AccountId, 10);
-		assert!(Dpos::stake(delegator, 10).is_err());
+		assert_ok!(Dpos::stake(delegator, 10));
 
 		for i in 1..4 {
 			let delegator = instantiate_test_account_with_funds(i as AccountId, i * 10);
