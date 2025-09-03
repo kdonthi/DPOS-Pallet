@@ -196,7 +196,7 @@ parameter_types! {
 	pub const ValidatorEra: u8 = 10;
 	pub const BlockValidatorReward: u128 = 500;
 	pub const BlockDelegatorReward: u128 = 1000;
-	pub const MinStakePerValidator: u128 = 50;
+	pub const MinStakePerDelegator: u128 = 50;
 }
 
 pub struct BlockAuthor;
@@ -241,7 +241,7 @@ impl pallet_dpos::Config for Runtime {
 	type ValidatorEra = ValidatorEra;
 	type BlockValidatorReward = BlockValidatorReward;
 	type BlockDelegatorsReward = BlockDelegatorReward;
-	type MinStakePerDelegator = MinStakePerValidator;
+	type MinStakePerDelegator = MinStakePerDelegator;
 }
 
 parameter_types! {
