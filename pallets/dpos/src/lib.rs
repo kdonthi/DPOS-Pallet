@@ -204,7 +204,7 @@ pub mod pallet {
 			Ok(())
 		}
 
-		// TODO your vote to someone also changes
+		// TODO your vote to someone also changes x
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
@@ -215,6 +215,10 @@ pub mod pallet {
 				} else {
 					<DelegatorsRegistered<T>>::remove(account.clone());
 				}
+
+				<ValidatorsToStake<T>>::mutate(account.clone(), |v| {
+					*v = v.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
+				});
 
 				Self::deposit_event(Event::StakeUpdated {who: account, new_stake });
 			} else {

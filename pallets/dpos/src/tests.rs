@@ -6,6 +6,7 @@ use frame_support::{assert_err, assert_ok};
 use frame_support::traits::fungible::{Inspect, InspectHold, Mutate};
 use log::{info, error};
 use sp_io::logging;
+use sp_runtime::TokenError::FundsUnavailable;
 use crate::mock::{Balance, Balances};
 
 // Test for adding validator
@@ -91,11 +92,13 @@ fn release_stake() {
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 1);
 
-		assert_ok!(Dpos::unstake(origin.clone(), 2));
+		assert_err!(Dpos::unstake(origin.clone(), 2), FundsUnavailable);
+		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
+		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 1);
+
+		assert_ok!(Dpos::unstake(origin.clone(), 1));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id), None);
-
-		assert!(!<DelegatorsRegistered<Test>>::contains_key(&account_id)); // TODO it should be removed
 	});
 }
 
@@ -203,11 +206,6 @@ fn rewards() {
 		assert_ok!(Dpos::stake(delegator_2, 20));
 		assert!(<DelegatorsRegistered<Test>>::get(1 as AccountId).is_some());
 
-		let b10 = Balances::balance(&1);
-		let b1 = Balances::reserved_balance(&1);
-		let b20 = Balances::balance(&2);
-		let b2 = Balances::reserved_balance(&2);
-
 		let validator_1_id = 10 as AccountId;
 		let validator_1 = instantiate_test_account(validator_1_id);
 		assert_ok!(Dpos::register_validator(validator_1));
@@ -233,12 +231,6 @@ fn rewards() {
 		assert_ok!(Dpos::vote(delegator_1, validator_2_id));
 
 		next_block();
-
-
-		let b101 = Balances::balance(&0);
-		let b11 = Balances::reserved_balance(&0);
-		let b201 = Balances::balance(&1);
-		let b21 = Balances::reserved_balance(&1);
 
 		assert_eq!(Balances::balance(&10), 21); // 20 + 1
 		assert_eq!(Balances::balance(&0), 8); // (1/3) * 20) + 1
