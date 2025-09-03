@@ -63,8 +63,8 @@ fn instantiate_test_account(account_id: AccountId) -> RuntimeOrigin {
 }
 
 fn instantiate_test_account_with_funds(account_id: AccountId, funds: Balance) -> RuntimeOrigin{
-	let adjusted_balance = funds;
-	Balances::mint_into(&account_id, adjusted_balance + 1).expect("minting min balance failed");
+	let adjusted_balance = funds + 1;
+	Balances::mint_into(&account_id, adjusted_balance).expect("minting min balance failed");
 	RuntimeOrigin::signed(account_id)
 }
 
@@ -144,9 +144,9 @@ fn vote_count() {
 			assert!(delegators.contains(&(i as AccountId, i * 10)));
 		}
 
-		let balance1 = <ValidatorsToStake<Test>>::get(validator_1_id).unwrap();
+		let balance1 = <ValidatorsToStake<Test>>::get(validator_1_id);
 		assert_eq!(balance1, 30);
-		let balance2 = <ValidatorsToStake<Test>>::get(validator_2_id).unwrap();
+		let balance2 = <ValidatorsToStake<Test>>::get(validator_2_id);
 		assert_eq!(balance2, 70);
 
 		let best_validator = Dpos::get_top_n_validators(1);
@@ -189,11 +189,11 @@ fn vote_errors() {
 #[test]
 fn rewards() {
 	new_test_ext().execute_with(|| {
-		System::set_block_number(1);
+		System::set_block_number(2);
 
-		let account_id: AccountId = 0;
-		let origin = instantiate_test_account(account_id);
-		assert_ok!(Dpos::register_validator(origin.clone()));
+		assert_eq!(Balances::balance(&10), 0); // 10
+		assert_eq!(Balances::balance(&0), 0); // (1/3) * 20
+		assert_eq!(Balances::balance(&1), 0); // (2/3) * 20
 
 		let delegator_1 = instantiate_test_account_with_funds(0 as AccountId, 10);
 		assert_ok!(Dpos::stake(delegator_1.clone(), 10));
@@ -202,6 +202,11 @@ fn rewards() {
 		let delegator_2 = instantiate_test_account_with_funds(1 as AccountId, 20);
 		assert_ok!(Dpos::stake(delegator_2, 20));
 		assert!(<DelegatorsRegistered<Test>>::get(1 as AccountId).is_some());
+
+		let b10 = Balances::balance(&1);
+		let b1 = Balances::reserved_balance(&1);
+		let b20 = Balances::balance(&2);
+		let b2 = Balances::reserved_balance(&2);
 
 		let validator_1_id = 10 as AccountId;
 		let validator_1 = instantiate_test_account(validator_1_id);
@@ -216,18 +221,29 @@ fn rewards() {
 			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
 		}
 
+		let b110 = Balances::balance(&0);
+		let b11 = Balances::reserved_balance(&0);
+		let b120 = Balances::balance(&1);
+		let b12 = Balances::reserved_balance(&1);
 		// nothing updated yet; era has not completed
-		System::set_block_number(2);
-		assert_eq!(Balances::balance(&10), 0); // 10
-		assert_eq!(Balances::balance(&1), 0); // (1/3) * 20
-		assert_eq!(Balances::balance(&2), 0); // (2/3) * 20
+		next_block();
+		assert_eq!(Balances::balance(&10), 1); // 10
+		assert_eq!(Balances::balance(&0), 1); // (1/3) * 20
+		assert_eq!(Balances::balance(&1), 1); // (2/3) * 20
 
 		assert_ok!(Dpos::unvote(delegator_1.clone()));
 		assert_ok!(Dpos::vote(delegator_1, validator_2_id));
 
-		System::set_block_number(2);
+		next_block();
+
+
+		let b101 = Balances::balance(&0);
+		let b11 = Balances::reserved_balance(&0);
+		let b201 = Balances::balance(&1);
+		let b21 = Balances::reserved_balance(&1);
+
 		assert_eq!(Balances::balance(&10), 20);
-		assert_eq!(Balances::balance(&1), ((1/3) * 20) + 20); // all of second block rewards went to validator 2, whose only delegator was delegator_1
-		assert_eq!(Balances::balance(&2), (2/3) * 20);
+		assert_eq!(Balances::balance(&0), ((1/3) * 20) + 20); // all of second block rewards went to validator 2, whose only delegator was delegator_1
+		assert_eq!(Balances::balance(&1), (2/3) * 20);
 	})
 }

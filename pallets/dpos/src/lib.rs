@@ -23,7 +23,7 @@ pub mod pallet {
 		traits::{fungible::{self, hold::Mutate}, FindAuthor},
 	};
 	use frame_support::dispatch::RawOrigin::Root;
-	use frame_support::traits::tokens::{Balance, Precision};
+	use frame_support::traits::tokens::{Precision};
 	use frame_system::Key;
 	use frame_system::pallet_prelude::*;
 	use sp_core::bytes::deserialize_check_len;
@@ -100,7 +100,7 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
 
 	#[pallet::storage]
-	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
+	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
 	pub type ValidatorDelegators<T: Config> = StorageMap<
@@ -116,6 +116,10 @@ pub mod pallet {
 
 	#[pallet::storage]
 	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
+
+	#[pallet::storage]
+	pub type RewardsPerEra<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
+
 
 	/// Pallets use events to inform users when important changes are made.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
@@ -203,7 +207,7 @@ pub mod pallet {
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
-				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::BestEffort)?;
+				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::Exact)?;
 				let new_stake = balance - amount_released;
 				if new_stake != BalanceOf::<T>::zero() {
 					<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
@@ -233,7 +237,7 @@ pub mod pallet {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
 						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
 					})?;
-					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b = Some(b.clone().unwrap_or(BalanceOf::<T>::zero()) + votes));
+					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b += votes);
 					<DelegatorsToValidator<T>>::mutate(account.clone(), |b| *b = Some(validator.clone()));
 
 					Self::deposit_event(Event::Vote { validator, delegator: account, stake: votes });
@@ -267,8 +271,8 @@ pub mod pallet {
 
 						v.remove(idx_to_remove as usize);
 						<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
-							let new_balance = b.clone().unwrap() - balance_to_sub;
-							*b = Some(new_balance.clone());
+							let new_balance = b.clone() - balance_to_sub;
+							*b = new_balance;
 							Self::deposit_event(Event::Vote { validator, delegator: account, stake: new_balance });
 						});
 					}
@@ -292,7 +296,7 @@ pub mod pallet {
 		}
 
 		pub fn try_send_rewards(validator: T::AccountId) -> DispatchResult {
-			T::NativeBalance::mint_into(&validator, T::BlockValidatorReward::get())?;
+			T::NativeBalance::mint_into(&validator, T::BlockValidatorReward::get())?; // validator reward
 			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
 				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
 				for (_, balance) in &delegators {
@@ -306,7 +310,7 @@ pub mod pallet {
 				for (account_id, balance) in &delegators {
 					let percentage = sp_runtime::Permill::from_rational(*balance, total_balance);
 					let reward = percentage * total_reward;
-					T::NativeBalance::mint_into(account_id, reward)?;
+					T::NativeBalance::mint_into(account_id, reward)?; // delegator rewards
 				}
 				Ok(())
 			} else {

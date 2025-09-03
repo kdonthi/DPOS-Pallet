@@ -1,4 +1,4 @@
-use crate::{self as pallet_dpos, GenesisConfig, ReportNewValidatorSet};
+use crate::{self as pallet_dpos, BalanceOf, GenesisConfig, ReportNewValidatorSet, ValidatorsToStake};
 use frame::runtime::prelude::*;
 use frame_support::{
 	derive_impl, parameter_types,
@@ -109,6 +109,21 @@ impl FindAuthor<AccountId> for AlwaysSeven {
 	}
 }
 
+pub struct BlockNumberFromValidators;
+impl FindAuthor<AccountId> for BlockNumberFromValidators {
+	fn find_author<'a, I>(_: I) -> Option<AccountId>
+	where
+		I: 'a + IntoIterator<Item = ([u8; 4], &'a [u8])>,
+	{
+		let mut validators: Vec<(AccountId, BalanceOf<Test>)> = ValidatorsToStake::<Test>::iter().collect();
+		validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
+		validators.into_iter()
+			.take(1usize)
+			.map(|(a,b)| a)
+			.next()
+	}
+}
+
 pub struct DoNothing;
 impl ReportNewValidatorSet<AccountId> for DoNothing {
 	fn report_new_validator_set(_: Vec<AccountId>) {}
@@ -126,7 +141,7 @@ impl pallet_dpos::Config for Test {
 	type RuntimeEvent = RuntimeEvent;
 	type NativeBalance = Balances;
 	type MaxValidators = MaxValidators;
-	type FindAuthor = AlwaysSeven;
+	type FindAuthor = BlockNumberFromValidators;
 	type ReportNewValidatorSet = DoNothing;
 	type RuntimeHoldReason = RuntimeHoldReason;
 	// type Consideration = HoldConsideration<
@@ -184,3 +199,4 @@ pub fn run_to_block(n: BlockNumberFor<Test>) {
 	// This will execute all hooks exposed by all pallets in your runtime.
 	System::run_to_block::<AllPalletsWithSystem>(n);
 }
+
