@@ -26,6 +26,7 @@ sp-core = { workspace = true }
 sp-io = { workspace = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
+log = "0.4.27"
 
 [dev-dependencies]
 pallet-balances = { workspace = true }
