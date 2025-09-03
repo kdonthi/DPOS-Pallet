@@ -32,7 +32,7 @@ pub mod pallet {
 	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
 	use sp_runtime::traits::Zero;
-	use frame_support::traits::fungible::{Mutate as FungibleMutate};
+	use frame_support::traits::fungible::{Inspect, Mutate as FungibleMutate};
 
 
 
@@ -195,6 +195,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		#[pallet::weight(10_000)]
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
 			let account = ensure_signed(origin)?;

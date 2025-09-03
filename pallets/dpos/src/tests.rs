@@ -26,7 +26,6 @@ fn add_validator() {
 		}
 
 		assert!(Dpos::register_validator(RuntimeOrigin::signed(MaxValidators::get() as AccountId)).is_err());
-		// cannot
 	});
 }
 
@@ -60,8 +59,13 @@ fn stake() {
 fn instantiate_test_account(account_id: AccountId) -> RuntimeOrigin {
 	Balances::mint_into(&account_id, 1).expect("minting min balance failed");
 	RuntimeOrigin::signed(account_id)
-
 }
+
+fn instantiate_test_account_with_funds<T: Config>(account_id: AccountId, funds: BalanceOf<T>) -> RuntimeOrigin {
+	Balances::mint_into(&account_id, 1 + funds).expect("minting min balance failed");
+	RuntimeOrigin::signed(account_id)
+}
+
 #[test]
 fn release_stake() {
 	new_test_ext().execute_with(|| {
@@ -93,3 +97,44 @@ fn release_stake() {
 		assert_eq!(<DelegatorsRegistered<Test>>::get(&account_id).unwrap(), 0);
 	});
 }
+
+#[test]
+fn vote_count() {
+	System::set_block_number(1);
+
+	for i in 0..10 {
+		let delegator = instantiate_test_account_with_funds::<Test>(i as AccountId, i * 10);
+		assert_ok!(Dpos::stake(delegator, i * 10));
+	}
+
+	let validator_1_id = 10 as AccountId;
+	let validator_1 = instantiate_test_account(validator_1_id);
+	assert_ok!(Dpos::register_validator(validator_1));
+
+	let validator_2_id = 11 as AccountId;
+	let validator_2 = instantiate_test_account(validator_2_id);
+	assert_ok!(Dpos::register_validator(validator_2));
+
+	let invalid_address = 12 as AccountId;
+	// not a real validator
+	assert!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address).is_err());
+	// not a real delegator
+	assert!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id).is_err());
+
+	for i in 0..5 {
+		let delegator_id = RuntimeOrigin::signed(i as AccountId);
+		assert_ok!(Dpos::vote(delegator_id, validator_1_id));
+	}
+
+	for i in 5..10 {
+		let delegator_id = RuntimeOrigin::signed(i as AccountId);
+		assert_ok!(Dpos::vote(delegator_id, validator_2_id));
+	}
+
+	let delegators = <ValidatorDelegators<Test>>::get(validator_1_id).unwrap();
+	for i in 0..5 {
+		delegators.get(i)
+	}
+	Dpos::get_top_n_validators(1);
+}
+
