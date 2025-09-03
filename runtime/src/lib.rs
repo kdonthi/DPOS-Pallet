@@ -232,6 +232,10 @@ impl pallet_dpos::Config for Runtime {
 	type FindAuthor = BlockAuthor;
 	type ReportNewValidatorSet = StoreNewValidatorSet;
 	type RuntimeHoldReason = RuntimeHoldReason;
+	type MaxDelegatorsPerValidator = ConstU32<100>;
+	type ValidatorEra = ConstU8<10>;
+	type BlockValidatorReward = ConstU128<100>;
+	type BlockDelegatorsReward = ConstU128<1000>;
 }
 
 parameter_types! {

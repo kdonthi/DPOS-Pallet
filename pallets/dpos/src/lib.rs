@@ -16,23 +16,14 @@ mod benchmarking;
 // https://paritytech.github.io/polkadot-sdk/master/frame_support/attr.pallet.html#dev-mode-palletdev_mode
 #[frame_support::pallet(dev_mode)]
 pub mod pallet {
-	use std::ptr::addr_of_mut;
-	use frame::traits::AtLeast32BitUnsigned;
 	use frame_support::{
 		pallet_prelude::*,
-		traits::{fungible::{self, hold::Mutate}, FindAuthor},
+		traits::{fungible::{self, hold::Mutate}, FindAuthor, tokens::Precision},
 	};
-	use frame_support::dispatch::RawOrigin::Root;
-	use frame_support::traits::tokens::{Precision};
-	use frame_system::Key;
 	use frame_system::pallet_prelude::*;
-	use sp_core::bytes::deserialize_check_len;
-	use sp_runtime::generic::BlockId::Number;
-	use sp_runtime::traits::BlockNumber;
-	use sp_runtime::{ModuleError, TokenError, TransactionalError};
 	use sp_std::prelude::*;
 	use sp_runtime::traits::Zero;
-	use frame_support::traits::fungible::{Inspect, Mutate as FungibleMutate};
+	use frame_support::traits::fungible::Mutate as FungibleMutate;
 
 
 
@@ -196,6 +187,7 @@ pub mod pallet {
 			if stake.is_zero() {
 				return Err(Error::<T>::NoStakeSpecified.into())
 			}
+
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsToStake<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
@@ -310,7 +302,7 @@ pub mod pallet {
 			validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
 			validators.into_iter()
 				.take(n as usize)
-				.map(|(a,b)| a)
+				.map(|(a,_b)| a)
 				.collect()
 		}
 
@@ -321,7 +313,7 @@ pub mod pallet {
 				T::NativeBalance::mint_into(&acc, balance)?;
 				count += 1;
 			}
-			RewardsPerEra::<T>::clear(count, None);
+			let _ = RewardsPerEra::<T>::clear(count, None);
 
 			Ok(())
 		}
