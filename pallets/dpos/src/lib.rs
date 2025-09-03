@@ -151,6 +151,7 @@ pub mod pallet {
 		AlreadyVoted,
 		TooManyValidators,
 		TooManyDelegators,
+		NoStakeSpecified,
 	}
 
 	/// Dispatchable functions allows users to interact with the pallet and invoke state changes.
@@ -198,6 +199,9 @@ pub mod pallet {
 		#[pallet::weight(10_000)]
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
+			if stake.is_zero() {
+				return Err(Error::<T>::NoStakeSpecified.into())
+			}
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
