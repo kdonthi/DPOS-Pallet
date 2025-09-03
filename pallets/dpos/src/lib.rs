@@ -191,7 +191,8 @@ pub mod pallet {
 			if !<DelegatorsRegistered<T>>::contains_key(account.clone()) {
 				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
 				<DelegatorsRegistered<T>>::mutate(&account, |s| {
-					let new_stake = s.clone().unwrap_or(BalanceOf::<T>::zero()) + stake;
+					let current_stake = s.clone().unwrap_or(BalanceOf::<T>::zero());
+					let new_stake = current_stake.checked_add(&stake).unwrap_or(current_stake);
 					*s = Some(new_stake.clone());
 					Self::deposit_event(Event::StakeUpdated {who: account.clone(), new_stake });
 				});
@@ -208,7 +209,7 @@ pub mod pallet {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
 				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::Exact)?;
-				let new_stake = balance - amount_released;
+				let new_stake = balance.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
 				if new_stake != BalanceOf::<T>::zero() {
 					<DelegatorsRegistered<T>>::insert(account.clone(), new_stake.clone());
 				} else {
@@ -237,7 +238,9 @@ pub mod pallet {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
 						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
 					})?;
-					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| *b += votes);
+					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
+						*b = b.checked_add(&votes).unwrap_or(*b);
+					});
 					<DelegatorsToValidator<T>>::mutate(account.clone(), |b| *b = Some(validator.clone()));
 
 					Self::deposit_event(Event::Vote { validator, delegator: account, stake: votes });
@@ -271,7 +274,7 @@ pub mod pallet {
 
 						v.remove(idx_to_remove as usize);
 						<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
-							let new_balance = b.clone() - balance_to_sub;
+							let new_balance = b.checked_sub(&balance_to_sub).unwrap_or(BalanceOf::<T>::zero());
 							*b = new_balance.clone();
 							Self::deposit_event(Event::Vote { validator, delegator: account, stake: new_balance });
 						});
@@ -307,12 +310,14 @@ pub mod pallet {
 		}
 
 		pub fn store_rewards(validator: T::AccountId) -> DispatchResult {
-			RewardsPerEra::<T>::mutate(&validator, |v| *v += T::BlockValidatorReward::get());
+			RewardsPerEra::<T>::mutate(&validator, |v| {
+				*v = v.checked_add(&T::BlockValidatorReward::get()).unwrap_or(*v);
+			});
 
 			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
 				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
 				for (_, balance) in &delegators {
-					total_balance += *balance;
+					total_balance = total_balance.checked_add(balance).unwrap_or(total_balance);
 				}
 				if total_balance == BalanceOf::<T>::zero() {
 					return Ok(());
@@ -322,7 +327,9 @@ pub mod pallet {
 				for (account_id, balance) in &delegators {
 					let percentage = sp_runtime::Permill::from_rational(*balance, total_balance);
 					let reward = percentage * total_reward;
-					RewardsPerEra::<T>::mutate(&account_id, |v| *v += reward);
+					RewardsPerEra::<T>::mutate(&account_id, |v| {
+						*v = v.checked_add(&reward).unwrap_or(*v);
+					});
 				}
 				Ok(())
 			} else {
