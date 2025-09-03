@@ -269,27 +269,7 @@ chain-spec-builder create \
   default
 ```
 
-#### 4. Configure Initial Balances
-Edit the generated `chain_spec.json` to add funded accounts:
-
-```json
-{
-  "balances": {
-    "balances": [
-      ["5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY", 100000000000],
-      ["5FHneW46xGXgs5mUiveU4sbTyGBzmstUspZC92UhjJM694ty", 100000000000],
-      ["5FLSigC9HGRKVhB9FiEo4Y3koPsNmBmLJbpXg2mp1hXcS59Y", 100000000000]
-    ]
-  },
-  "chainType": "Development",
-  "properties": {
-    "tokenDecimals": 1,
-    "tokenSymbol": "PBA"
-  }
-}
-```
-
-#### 5. Start the Node
+#### 4. Start the Node
 ```bash
 polkadot-omni-node --chain chain_spec.json --dev-block-time 6000 --tmp
 ```
