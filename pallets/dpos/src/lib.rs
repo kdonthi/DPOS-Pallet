@@ -100,8 +100,6 @@ pub mod pallet {
 	/// The pallet's storage items.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#storage
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
-	#[pallet::storage]
-	pub type ValidatorsRegistered<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxValidators>, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
 	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
@@ -116,11 +114,10 @@ pub mod pallet {
 	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
 	#[pallet::storage]
-	pub type DelegatorsVoted<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
+	pub type DelegatorsToValidator<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
 
 	#[pallet::storage]
 	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
-
 
 	/// Pallets use events to inform users when important changes are made.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
@@ -172,23 +169,17 @@ pub mod pallet {
 		pub fn register_validator(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
-			let validators = <ValidatorsRegistered<T>>::get();
-			if validators.contains(&account) {
+			if <ValidatorsToStake<T>>::contains_key(account.clone()) {
 				return Err(Error::<T>::ValidatorAlreadyRegistered.into());
 			}
 
-			<ValidatorsRegistered<T>>::mutate(|val| {
-				val.try_push(account.clone()).map_err(|_| Error::<T>::TooManyValidators)
-			})?;
-
+			<ValidatorsToStake<T>>::insert(account.clone(), BalanceOf::<T>::zero());
 			Self::deposit_event(Event::ValidatorStored {who: account});
-
 
 			Ok(())
 		}
 
 		// do we let people satke more?
-		#[pallet::weight(10_000)]
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
 			if stake.is_zero() {
@@ -230,14 +221,13 @@ pub mod pallet {
 		pub fn vote(origin: OriginFor<T>, validator: T::AccountId) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
-			if <DelegatorsVoted<T>>::contains_key(&account) {
+			if <DelegatorsToValidator<T>>::contains_key(&account) {
 				return Err(Error::<T>::AlreadyVoted.into())
 			}
 
 			// make sure that delegator exist & make sure that validator exists
 			if let Some(votes) = <DelegatorsRegistered<T>>::get(&account) {
-				let validators_registered = <ValidatorsRegistered<T>>::get(); // TODO handle
-				if validators_registered.contains(&validator) {
+				if <ValidatorsToStake<T>>::contains_key(&validator) {
 					<ValidatorDelegators<T>>::try_mutate(validator.clone(), |b| {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
 						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
@@ -258,9 +248,9 @@ pub mod pallet {
 		pub fn unvote(origin: OriginFor<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 
-			if let Some(validator) = <DelegatorsVoted<T>>::get(&account) {
+			if let Some(validator) = <DelegatorsToValidator<T>>::get(&account) {
 				// make sure that delegator exist & make sure that validator exists
-				<DelegatorsVoted<T>>::remove(&account);
+				<DelegatorsToValidator<T>>::remove(&account);
 				<ValidatorDelegators<T>>::mutate(validator.clone(), |b| {
 					if let Some(v) = b {
 						let mut idx_to_remove: i32 = -1;
@@ -371,7 +361,9 @@ pub mod pallet {
 				log::warn!(target: "dpos", "more validators configured than expected");
 			}
 
-			ValidatorsRegistered::<T>::put(bounded_validators);
+			for v in &bounded_validators {
+				<ValidatorsToStake<T>>::insert(v, BalanceOf::<T>::zero());
+			}
 		}
 	}
 }
