@@ -192,6 +192,11 @@ impl pallet_free_tx::Config for Runtime {
 
 parameter_types! {
 	pub const MaxValidators: u32 = 10;
+	pub const MaxDelegatorsPerValidator: u32 = 100;
+	pub const ValidatorEra: u8 = 10;
+	pub const BlockValidatorReward: u128 = 500;
+	pub const BlockDelegatorReward: u128 = 1000;
+	pub const MinStakePerValidator: u128 = 50;
 }
 
 pub struct BlockAuthor;
@@ -232,10 +237,11 @@ impl pallet_dpos::Config for Runtime {
 	type FindAuthor = BlockAuthor;
 	type ReportNewValidatorSet = StoreNewValidatorSet;
 	type RuntimeHoldReason = RuntimeHoldReason;
-	type MaxDelegatorsPerValidator = ConstU32<100>;
-	type ValidatorEra = ConstU8<10>;
-	type BlockValidatorReward = ConstU128<100>;
-	type BlockDelegatorsReward = ConstU128<1000>;
+	type MaxDelegatorsPerValidator = MaxDelegatorsPerValidator;
+	type ValidatorEra = ValidatorEra;
+	type BlockValidatorReward = BlockValidatorReward;
+	type BlockDelegatorsReward = BlockDelegatorReward;
+	type MinStakePerDelegator = MinStakePerValidator;
 }
 
 parameter_types! {

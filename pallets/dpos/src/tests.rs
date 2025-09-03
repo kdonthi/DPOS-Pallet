@@ -3,8 +3,7 @@ use crate::mock::AccountId;
 use crate::{mock::*, *};
 use frame_support::{assert_err, assert_ok};
 use frame_support::traits::fungible::{Inspect, InspectHold, Mutate};
-use log::{info, error};
-use sp_io::logging;
+use log::info;
 use sp_runtime::TokenError::FundsUnavailable;
 use crate::mock::{Balance, Balances};
 

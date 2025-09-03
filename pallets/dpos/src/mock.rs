@@ -109,7 +109,7 @@ impl FindAuthor<AccountId> for BlockNumberFromValidators {
 		validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
 		validators.into_iter()
 			.take(1usize)
-			.map(|(a,b)| a)
+			.map(|(a,_b)| a)
 			.next()
 	}
 }
@@ -134,16 +134,11 @@ impl pallet_dpos::Config for Test {
 	type FindAuthor = BlockNumberFromValidators;
 	type ReportNewValidatorSet = DoNothing;
 	type RuntimeHoldReason = RuntimeHoldReason;
-	// type Consideration = HoldConsideration<
-	// 	AccountId,
-	// 	Balances,
-	// 	MyHoldReason,
-	// 	LinearStoragePrice<MyBaseDeposit, MyByteDeposit, Balance>,
-	// >;
 	type MaxDelegatorsPerValidator = ConstU32<2>;
 	type ValidatorEra = ConstU8<2>;
 	type BlockValidatorReward = ConstU128<10>;
 	type BlockDelegatorsReward =  ConstU128<20>;
+	type MinStakePerDelegator = ConstU128<5>;
 }
 
 pub struct CustomValue<const N: u32>;

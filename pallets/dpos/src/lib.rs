@@ -78,6 +78,9 @@ pub mod pallet {
 
 		/// The reward all delegators share (rewarded proportional to their stake) fpr eacj block.
 		type BlockDelegatorsReward: Get<BalanceOf<Self>>;
+
+		/// The minimum a delegator needs to stake in order to join.
+		type MinStakePerDelegator = Get<BalanceOf<Self>>;
 	}
 
 	/// A reason for the pallet placing a hold on funds.
@@ -113,7 +116,7 @@ pub mod pallet {
 
 	/// Value of the maximum delegators each validator can have.
 	#[pallet::storage]
-	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
+	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>;
 
 	/// A map of the accounts to the rewards they have collected over an era (so the rewards can be batched).
 	#[pallet::storage]
@@ -144,6 +147,7 @@ pub mod pallet {
 		TooManyValidators,
 		TooManyDelegators,
 		NoStakeSpecified,
+		StakeTooLow,
 	}
 
 	/// Dispatchable functions allows users to interact with the pallet and invoke state changes.
@@ -185,6 +189,11 @@ pub mod pallet {
 			// 1. verify origin as signed
 			if stake.is_zero() {
 				return Err(Error::<T>::NoStakeSpecified.into())
+			}
+			if let Some(min_stake) = <MinStakePerDelegator<T>>::get() {
+				if stake < min_stake {
+					return Err(Error::<T>::StakeTooLow.into())
+				}
 			}
 
 			let account = ensure_signed(origin)?;
