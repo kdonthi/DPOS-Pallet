@@ -167,6 +167,25 @@ fn vote_errors() {
 		let origin = instantiate_test_account(account_id);
 		assert_ok!(Dpos::register_validator(origin.clone()));
 
+		let delegator = instantiate_test_account_with_funds(200 as AccountId, 10);
+		assert!(Dpos::stake(delegator, 10).is_err());
+
+		for i in 1..4 {
+			let delegator = instantiate_test_account_with_funds(i as AccountId, i * 10);
+			assert_ok!(Dpos::stake(delegator, i * 10));
+		}
+
+		let validator_id = 10 as AccountId;
+		let validator = instantiate_test_account(validator_id);
+		assert_ok!(Dpos::register_validator(validator));
+
+		for i in 1..3 {
+			let delegator = RuntimeOrigin::signed(i as AccountId);
+			assert_ok!(Dpos::vote(delegator, validator_id));
+		}
+
+		let delegator = RuntimeOrigin::signed(3 as AccountId);
+		assert!(Dpos::vote(delegator, validator_id).is_err());
 	})
 }
 
