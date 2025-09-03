@@ -5,9 +5,10 @@ use crate::{mock::*, *};
 use frame_support::{assert_err, assert_ok};
 use frame_support::__private::metadata::RuntimeMetadata;
 use frame_support::traits::fungible::{Inspect, InspectHold, Mutate};
-use frame_support::traits::tokens::Balance;
 use log::{info, error};
 use sp_io::logging;
+use crate::mock::{Balance, Balances};
+
 // Test for adding validator
 // Test for adding delegate
 // 			releaseing stake
@@ -64,9 +65,9 @@ fn instantiate_test_account(account_id: AccountId) -> RuntimeOrigin {
 	RuntimeOrigin::signed(account_id)
 }
 
-fn instantiate_test_account_with_funds<T: Config>(account_id: AccountId, funds: BalanceOf<T>) -> RuntimeOrigin {
+fn instantiate_test_account_with_funds(account_id: AccountId, funds: Balance) -> RuntimeOrigin{
 	let adjusted_balance = funds;
-	Balances::mint_into(&account_id, adjusted_balance).expect("minting min balance failed");
+	Balances::mint_into(&account_id, adjusted_balance + 1).expect("minting min balance failed");
 	RuntimeOrigin::signed(account_id)
 }
 
@@ -105,54 +106,56 @@ fn release_stake() {
 // TODO prevent stake of 0
 #[test]
 fn vote_count() {
-	System::set_block_number(1);
+	new_test_ext().execute_with(|| {
+		System::set_block_number(1);
 
-	for i in 1..5 {
-		let delegator = instantiate_test_account_with_funds::<Test>(i as AccountId, i * 10);
-		assert_ok!(Dpos::stake(delegator, i * 10));
-	}
+		for i in 1..5 {
+			let delegator = instantiate_test_account_with_funds(i as AccountId, i * 10);
+			assert_ok!(Dpos::stake(delegator, i * 10));
+		}
 
-	let validator_1_id = 10 as AccountId;
-	let validator_1 = instantiate_test_account(validator_1_id);
-	assert_ok!(Dpos::register_validator(validator_1));
+		let validator_1_id = 10 as AccountId;
+		let validator_1 = instantiate_test_account(validator_1_id);
+		assert_ok!(Dpos::register_validator(validator_1));
 
-	let validator_2_id = 11 as AccountId;
-	let validator_2 = instantiate_test_account(validator_2_id);
-	assert_ok!(Dpos::register_validator(validator_2));
+		let validator_2_id = 11 as AccountId;
+		let validator_2 = instantiate_test_account(validator_2_id);
+		assert_ok!(Dpos::register_validator(validator_2));
 
-	let invalid_address = 12 as AccountId;
-	// not a real validator
-	assert!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address).is_err());
-	// not a real delegator
-	assert!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id).is_err());
+		let invalid_address = 12 as AccountId;
+		// not a real validator
+		assert!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address).is_err());
+		// not a real delegator
+		assert!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id).is_err());
 
-	for i in 1..3 {
-		let delegator_id = RuntimeOrigin::signed(i as AccountId);
-		assert_ok!(Dpos::vote(delegator_id, validator_1_id));
-	}
+		for i in 1..3 {
+			let delegator_id = RuntimeOrigin::signed(i as AccountId);
+			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
+		}
 
-	for i in 3..5 {
-		let delegator_id = RuntimeOrigin::signed(i as AccountId);
-		assert_ok!(Dpos::vote(delegator_id, validator_2_id));
-	}
+		for i in 3..5 {
+			let delegator_id = RuntimeOrigin::signed(i as AccountId);
+			assert_ok!(Dpos::vote(delegator_id, validator_2_id));
+		}
 
-	let delegators = <ValidatorDelegators<Test>>::get(validator_1_id).unwrap();
-	for i in 1..3 {
-		assert!(delegators.contains(&(i as AccountId, i * 10)));
-	}
+		let delegators = <ValidatorDelegators<Test>>::get(validator_1_id).unwrap();
+		for i in 1..3 {
+			assert!(delegators.contains(&(i as AccountId, i * 10)));
+		}
 
-	let delegators = <ValidatorDelegators<Test>>::get(validator_2_id).unwrap();
-	for i in 3..5 {
-		assert!(delegators.contains(&(i as AccountId, i * 10)));
-	}
+		let delegators = <ValidatorDelegators<Test>>::get(validator_2_id).unwrap();
+		for i in 3..5 {
+			assert!(delegators.contains(&(i as AccountId, i * 10)));
+		}
 
-	let balance1 = <ValidatorsToStake<Test>>::get(validator_1_id).unwrap();
-	assert_eq!(balance1, 30);
-	let balance2 = <ValidatorsToStake<Test>>::get(validator_2_id).unwrap();
-	assert_eq!(balance2, 70);
+		let balance1 = <ValidatorsToStake<Test>>::get(validator_1_id).unwrap();
+		assert_eq!(balance1, 30);
+		let balance2 = <ValidatorsToStake<Test>>::get(validator_2_id).unwrap();
+		assert_eq!(balance2, 70);
 
-	let best_validator = Dpos::get_top_n_validators(1);
-	assert_eq!(best_validator.len(), 1);
-	assert_eq!(*Dpos::get_top_n_validators(1).index(0), validator_2_id);
+		let best_validator = Dpos::get_top_n_validators(1);
+		assert_eq!(best_validator.len(), 1);
+		assert_eq!(*Dpos::get_top_n_validators(1).index(0), validator_2_id);
+	})
 }
 

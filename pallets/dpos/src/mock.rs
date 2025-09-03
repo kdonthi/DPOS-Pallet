@@ -14,7 +14,7 @@ use sp_runtime::{
 };
 
 type Block = frame_system::mocking::MockBlock<Test>;
-type Balance = u128;
+pub(crate) type Balance = u128;
 pub(crate) type AccountId = u64;
 
 // Configure a mock runtime to test the pallet.
