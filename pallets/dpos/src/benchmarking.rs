@@ -56,13 +56,11 @@ mod benchmarks {
 	}
 
 	#[benchmark]
-	fn vote(
-		d: Linear<0, { T::MaxDelegatorsPerValidator::get() - 1 }>,
-	) {
+	fn vote(d: Linear<0, { T::MaxDelegatorsPerValidator::get() - 1 }>) {
 		let validator: T::AccountId = account("validator", 0, 0);
 		fund_account::<T>(&validator, 100);
 		let _ = Dpos::<T>::register_validator(RawOrigin::Signed(validator.clone()).into());
-		
+
 		// Add 'd' existing delegators to test worst-case BoundedVec insertion
 		for i in 0..d {
 			let delegator: T::AccountId = account("existing_delegator", i, 0);
@@ -71,7 +69,7 @@ mod benchmarks {
 			let _ = Dpos::<T>::stake(RawOrigin::Signed(delegator.clone()).into(), stake_amt);
 			let _ = Dpos::<T>::vote(RawOrigin::Signed(delegator.clone()).into(), validator.clone());
 		}
-		
+
 		let final_delegator: T::AccountId = whitelisted_caller();
 		let stake_amount: BalanceOf<T> = 100u32.into();
 		fund_account::<T>(&final_delegator, 1000);
@@ -85,10 +83,8 @@ mod benchmarks {
 		assert_eq!(delegators.len(), (d + 1) as usize);
 	}
 
-	#[benchmark]  
-	fn unvote(
-		d: Linear<1, { T::MaxDelegatorsPerValidator::get() }>,
-	) {
+	#[benchmark]
+	fn unvote(d: Linear<1, { T::MaxDelegatorsPerValidator::get() }>) {
 		let validator: T::AccountId = account("validator", 0, 0);
 		fund_account::<T>(&validator, 1000);
 		let _ = Dpos::<T>::register_validator(RawOrigin::Signed(validator.clone()).into());
@@ -97,11 +93,11 @@ mod benchmarks {
 		for i in 0..d {
 			let delegator: T::AccountId = account("delegator", i, 0);
 			fund_account::<T>(&delegator, 1000);
-			
+
 			let stake_amt: BalanceOf<T> = 100u32.into();
 			let _ = Dpos::<T>::stake(RawOrigin::Signed(delegator.clone()).into(), stake_amt);
 			let _ = Dpos::<T>::vote(RawOrigin::Signed(delegator.clone()).into(), validator.clone());
-			
+
 			delegators.push(delegator);
 		}
 

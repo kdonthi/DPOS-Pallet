@@ -1,11 +1,14 @@
-use std::ops::Index;
-use crate::mock::AccountId;
-use crate::{mock::*, *};
-use frame_support::{assert_err, assert_ok};
-use frame_support::traits::fungible::{Inspect, InspectHold, Mutate};
+use crate::{
+	mock::{AccountId, Balance, Balances, *},
+	*,
+};
+use frame_support::{
+	assert_err, assert_ok,
+	traits::fungible::{Inspect, InspectHold, Mutate},
+};
 use log::info;
 use sp_runtime::TokenError::FundsUnavailable;
-use crate::mock::{Balance, Balances};
+use std::ops::Index;
 
 // Test for adding validator
 // Test for adding delegate
@@ -22,9 +25,7 @@ fn add_validator() {
 		System::set_block_number(1);
 
 		for i in 0..MaxValidators::get() {
-			assert_ok!(Dpos::register_validator(RuntimeOrigin::signed(
-				i as AccountId
-			)));
+			assert_ok!(Dpos::register_validator(RuntimeOrigin::signed(i as AccountId)));
 		}
 	});
 }
@@ -61,7 +62,7 @@ fn instantiate_test_account(account_id: AccountId) -> RuntimeOrigin {
 	RuntimeOrigin::signed(account_id)
 }
 
-fn instantiate_test_account_with_funds(account_id: AccountId, funds: Balance) -> RuntimeOrigin{
+fn instantiate_test_account_with_funds(account_id: AccountId, funds: Balance) -> RuntimeOrigin {
 	let adjusted_balance = funds + 1;
 	Balances::mint_into(&account_id, adjusted_balance).expect("minting min balance failed");
 	RuntimeOrigin::signed(account_id)
@@ -121,11 +122,20 @@ fn vote_count() {
 
 		let invalid_address = 12 as AccountId;
 		// not a real delegator (account 0 wasn't staked)
-		assert_err!(Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address), Error::<Test>::DelegatorNotRegistered);
+		assert_err!(
+			Dpos::vote(RuntimeOrigin::signed(0 as AccountId), invalid_address),
+			Error::<Test>::DelegatorNotRegistered
+		);
 		// not a real delegator
-		assert_err!(Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id), Error::<Test>::DelegatorNotRegistered);
+		assert_err!(
+			Dpos::vote(RuntimeOrigin::signed(invalid_address), validator_1_id),
+			Error::<Test>::DelegatorNotRegistered
+		);
 		// real delegator voting for invalid validator
-		assert_err!(Dpos::vote(RuntimeOrigin::signed(1 as AccountId), invalid_address), Error::<Test>::ValidatorNotRegistered);
+		assert_err!(
+			Dpos::vote(RuntimeOrigin::signed(1 as AccountId), invalid_address),
+			Error::<Test>::ValidatorNotRegistered
+		);
 
 		for i in 1..3 {
 			let delegator_id = RuntimeOrigin::signed(i as AccountId);
@@ -222,7 +232,8 @@ fn rewards() {
 		// nothing updated yet; era has not completed
 		next_block();
 
-		// nothing stored yet because era hasn't been reached, but comments show how much is expected
+		// nothing stored yet because era hasn't been reached, but comments show how much is
+		// expected
 		assert_eq!(Balances::balance(&10), 1); // 10
 		assert_eq!(Balances::balance(&0), 1); // (1/3) * 20
 		assert_eq!(Balances::balance(&1), 1); // (2/3) * 20
@@ -233,7 +244,7 @@ fn rewards() {
 		next_block();
 
 		assert_eq!(Balances::balance(&10), 21); // 10 validator + 10 validator reward = 20 + 1 existential = 21
-		assert_eq!(Balances::balance(&0), 7); // (10/30) * 20 = 6 (integer division) + 1 existential = 7  
+		assert_eq!(Balances::balance(&0), 7); // (10/30) * 20 = 6 (integer division) + 1 existential = 7
 		assert_eq!(Balances::balance(&1), 34); // ((20/30) * 20) + 20 = 13 + 20 = 33 + 1 existential = 34
 	})
 }

@@ -18,14 +18,15 @@ mod benchmarking;
 pub mod pallet {
 	use frame_support::{
 		pallet_prelude::*,
-		traits::{fungible::{self, hold::Mutate}, FindAuthor, tokens::Precision},
+		traits::{
+			fungible::{self, hold::Mutate, Mutate as FungibleMutate},
+			tokens::Precision,
+			FindAuthor,
+		},
 	};
 	use frame_system::pallet_prelude::*;
-	use sp_std::prelude::*;
 	use sp_runtime::traits::Zero;
-	use frame_support::traits::fungible::Mutate as FungibleMutate;
-
-
+	use sp_std::prelude::*;
 
 	pub trait ReportNewValidatorSet<AccountId> {
 		fn report_new_validator_set(_new_set: Vec<AccountId>);
@@ -57,7 +58,6 @@ pub mod pallet {
 		type MaxValidators: Get<u32>;
 
 		type MaxDelegatorsPerValidator: Get<u32>;
-
 
 		/// The number of blocks to get new validators in.
 		type ValidatorEra: Get<u8>;
@@ -97,13 +97,15 @@ pub mod pallet {
 
 	/// The amount of stake/votes each validator holds towards them.
 	#[pallet::storage]
-	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
+	pub type ValidatorsToStake<T: Config> =
+		StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
-	/// A map of the validator to the individual delegators who voted towards them and with what stake.
+	/// A map of the validator to the individual delegators who voted towards them and with what
+	/// stake.
 	#[pallet::storage]
 	pub type ValidatorDelegators<T: Config> = StorageMap<
 		Key = T::AccountId, // validator
-		Value = BoundedVec<(T::AccountId, BalanceOf<T>), T::MaxDelegatorsPerValidator>, // Vec<Delegator, AmountStaked>
+		Value = BoundedVec<(T::AccountId, BalanceOf<T>), T::MaxDelegatorsPerValidator>, /* Vec<Delegator, AmountStaked> */
 	>;
 
 	/// A map of delegators to their stakes.
@@ -112,16 +114,18 @@ pub mod pallet {
 
 	/// A map of delegators to the validator they have staked towards.
 	#[pallet::storage]
-	pub type DelegatorsToValidator<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
+	pub type DelegatorsToValidator<T: Config> =
+		StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
 
 	/// Value of the maximum delegators each validator can have.
 	#[pallet::storage]
-	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>;
+	pub type MaxDelegatorsPerValidator<T: Config> = StorageValue<Value = u32>;
 
-	/// A map of the accounts to the rewards they have collected over an era (so the rewards can be batched).
+	/// A map of the accounts to the rewards they have collected over an era (so the rewards can be
+	/// batched).
 	#[pallet::storage]
-	pub type RewardsPerEra<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
-
+	pub type RewardsPerEra<T: Config> =
+		StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
 	/// Pallets use events to inform users when important changes are made.
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#event-and-error
@@ -129,9 +133,18 @@ pub mod pallet {
 	#[pallet::generate_deposit(pub(super) fn deposit_event)]
 	pub enum Event<T: Config> {
 		/// We usually use passive tense for events.
-		ValidatorStored { who: T::AccountId },
-		Vote { validator: T::AccountId, delegator: T::AccountId, stake: BalanceOf<T> },
-		StakeUpdated { who: T::AccountId, new_stake: BalanceOf<T> }
+		ValidatorStored {
+			who: T::AccountId,
+		},
+		Vote {
+			validator: T::AccountId,
+			delegator: T::AccountId,
+			stake: BalanceOf<T>,
+		},
+		StakeUpdated {
+			who: T::AccountId,
+			new_stake: BalanceOf<T>,
+		},
 	}
 
 	/// Errors inform users that something went wrong.
@@ -179,7 +192,7 @@ pub mod pallet {
 			}
 
 			<ValidatorsToStake<T>>::insert(account.clone(), BalanceOf::<T>::zero());
-			Self::deposit_event(Event::ValidatorStored {who: account});
+			Self::deposit_event(Event::ValidatorStored { who: account });
 
 			Ok(())
 		}
@@ -198,17 +211,20 @@ pub mod pallet {
 
 			let account = ensure_signed(origin)?;
 			if !<DelegatorsToStake<T>>::contains_key(account.clone()) {
-				T::NativeBalance::hold(&HoldReason::DposHold.into(), &account, stake.clone().into())?;
+				T::NativeBalance::hold(
+					&HoldReason::DposHold.into(),
+					&account,
+					stake.clone().into(),
+				)?;
 				<DelegatorsToStake<T>>::mutate(&account, |s| {
 					let current_stake = s.clone().unwrap_or(BalanceOf::<T>::zero());
 					let new_stake = current_stake.checked_add(&stake).unwrap_or(current_stake);
 					*s = Some(new_stake.clone());
-					Self::deposit_event(Event::StakeUpdated {who: account.clone(), new_stake });
+					Self::deposit_event(Event::StakeUpdated { who: account.clone(), new_stake });
 				});
 			} else {
 				return Err(Error::<T>::DelegatorAlreadyRegistered.into());
 			}
-
 
 			Ok(())
 		}
@@ -217,8 +233,14 @@ pub mod pallet {
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsToStake<T>>::get(&account) {
-				let amount_released = T::NativeBalance::release(&HoldReason::DposHold.into(), &account, value, Precision::Exact)?;
-				let new_stake = balance.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
+				let amount_released = T::NativeBalance::release(
+					&HoldReason::DposHold.into(),
+					&account,
+					value,
+					Precision::Exact,
+				)?;
+				let new_stake =
+					balance.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
 				if new_stake != BalanceOf::<T>::zero() {
 					<DelegatorsToStake<T>>::insert(account.clone(), new_stake.clone());
 				} else {
@@ -229,7 +251,7 @@ pub mod pallet {
 					*v = v.checked_sub(&amount_released).unwrap_or(BalanceOf::<T>::zero());
 				});
 
-				Self::deposit_event(Event::StakeUpdated {who: account, new_stake });
+				Self::deposit_event(Event::StakeUpdated { who: account, new_stake });
 			} else {
 				return Err(Error::<T>::DelegatorNotRegistered.into());
 			}
@@ -250,14 +272,21 @@ pub mod pallet {
 				if <ValidatorsToStake<T>>::contains_key(&validator) {
 					<ValidatorDelegators<T>>::try_mutate(validator.clone(), |b| {
 						let vec = b.get_or_insert_with(|| BoundedVec::new());
-						vec.try_push((account.clone(), votes)).map_err(|_| Error::<T>::TooManyDelegators)
+						vec.try_push((account.clone(), votes))
+							.map_err(|_| Error::<T>::TooManyDelegators)
 					})?;
 					<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
 						*b = b.checked_add(&votes).unwrap_or(*b);
 					});
-					<DelegatorsToValidator<T>>::mutate(account.clone(), |b| *b = Some(validator.clone()));
+					<DelegatorsToValidator<T>>::mutate(account.clone(), |b| {
+						*b = Some(validator.clone())
+					});
 
-					Self::deposit_event(Event::Vote { validator, delegator: account, stake: votes });
+					Self::deposit_event(Event::Vote {
+						validator,
+						delegator: account,
+						stake: votes,
+					});
 				} else {
 					return Err(Error::<T>::ValidatorNotRegistered.into())
 				}
@@ -289,9 +318,14 @@ pub mod pallet {
 
 						v.remove(idx_to_remove as usize);
 						<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
-							let new_balance = b.checked_sub(&balance_to_sub).unwrap_or(BalanceOf::<T>::zero());
+							let new_balance =
+								b.checked_sub(&balance_to_sub).unwrap_or(BalanceOf::<T>::zero());
 							*b = new_balance.clone();
-							Self::deposit_event(Event::Vote { validator, delegator: account, stake: new_balance });
+							Self::deposit_event(Event::Vote {
+								validator,
+								delegator: account,
+								stake: new_balance,
+							});
 						});
 					}
 				});
@@ -299,71 +333,6 @@ pub mod pallet {
 				Ok(())
 			} else {
 				return Err(Error::<T>::DidNotVote.into())
-			}
-		}
-	}
-
-	impl<T: Config> Pallet<T> {
-		/// Get the top N validators by stake amount.
-		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
-			let mut validators: Vec<(T::AccountId, BalanceOf<T>)> = ValidatorsToStake::<T>::iter().collect();
-			validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
-			validators.into_iter()
-				.take(n as usize)
-				.map(|(a,_b)| a)
-				.collect()
-		}
-
-		/// Distribute accumulated rewards and clear the rewards storage.
-		pub fn send_and_flush_rewards() -> DispatchResult {
-			let mut count  = 0;
-			for (acc, balance) in RewardsPerEra::<T>::iter() {
-				T::NativeBalance::mint_into(&acc, balance)?;
-				count += 1;
-			}
-			let _ = RewardsPerEra::<T>::clear(count, None);
-
-			Ok(())
-		}
-
-		/// Store rewards for a validator and their delegators for the current block.
-		pub fn store_rewards(validator: T::AccountId) -> DispatchResult {
-			RewardsPerEra::<T>::mutate(&validator, |v| {
-				*v = v.checked_add(&T::BlockValidatorReward::get()).unwrap_or(*v);
-			});
-
-			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
-				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
-				for (_, balance) in &delegators {
-					total_balance = total_balance.checked_add(balance).unwrap_or(total_balance);
-				}
-				if total_balance == BalanceOf::<T>::zero() {
-					return Ok(());
-				}
-
-				let total_reward = T::BlockDelegatorsReward::get();
-				for (account_id, balance) in &delegators {
-					// Convert to u128 for calculations
-					let balance_u128: u128 = (*balance).try_into().unwrap_or(0u128);
-					let total_balance_u128: u128 = total_balance.try_into().unwrap_or(0u128);
-					let total_reward_u128: u128 = total_reward.try_into().unwrap_or(0u128);
-					
-					if total_balance_u128 == 0 {
-						continue; // Skip to avoid division by zero
-					}
-					
-					// Simple integer math: (balance * total_reward) / total_balance
-					let reward_u128 = (balance_u128 * total_reward_u128) / total_balance_u128;
-					let reward: BalanceOf<T> = reward_u128.try_into()
-						.unwrap_or_else(|_| BalanceOf::<T>::zero());
-					
-					RewardsPerEra::<T>::mutate(&account_id, |v| {
-						*v = v.checked_add(&reward).unwrap_or(*v);
-					});
-				}
-				Ok(())
-			} else {
-				Err(Error::<T>::ValidatorNotRegistered.into())
 			}
 		}
 	}
@@ -422,5 +391,67 @@ pub mod pallet {
 			}
 		}
 	}
-}
 
+	impl<T: Config> Pallet<T> {
+		/// Get the top N validators by stake amount.
+		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
+			let mut validators: Vec<(T::AccountId, BalanceOf<T>)> =
+				ValidatorsToStake::<T>::iter().collect();
+			validators.sort_by(|a, b| b.1.cmp(&a.1)); // Sort by stake descending
+			validators.into_iter().take(n as usize).map(|(a, _b)| a).collect()
+		}
+
+		/// Distribute accumulated rewards and clear the rewards storage.
+		pub fn send_and_flush_rewards() -> DispatchResult {
+			let mut count = 0;
+			for (acc, balance) in RewardsPerEra::<T>::iter() {
+				T::NativeBalance::mint_into(&acc, balance)?;
+				count += 1;
+			}
+			let _ = RewardsPerEra::<T>::clear(count, None);
+
+			Ok(())
+		}
+
+		/// Store rewards for a validator and their delegators for the current block.
+		pub fn store_rewards(validator: T::AccountId) -> DispatchResult {
+			RewardsPerEra::<T>::mutate(&validator, |v| {
+				*v = v.checked_add(&T::BlockValidatorReward::get()).unwrap_or(*v);
+			});
+
+			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
+				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
+				for (_, balance) in &delegators {
+					total_balance = total_balance.checked_add(balance).unwrap_or(total_balance);
+				}
+				if total_balance == BalanceOf::<T>::zero() {
+					return Ok(());
+				}
+
+				let total_reward = T::BlockDelegatorsReward::get();
+				for (account_id, balance) in &delegators {
+					// Convert to u128 for calculations
+					let balance_u128: u128 = (*balance).try_into().unwrap_or(0u128);
+					let total_balance_u128: u128 = total_balance.try_into().unwrap_or(0u128);
+					let total_reward_u128: u128 = total_reward.try_into().unwrap_or(0u128);
+
+					if total_balance_u128 == 0 {
+						continue; // Skip to avoid division by zero
+					}
+
+					// Simple integer math: (balance * total_reward) / total_balance
+					let reward_u128 = (balance_u128 * total_reward_u128) / total_balance_u128;
+					let reward: BalanceOf<T> =
+						reward_u128.try_into().unwrap_or_else(|_| BalanceOf::<T>::zero());
+
+					RewardsPerEra::<T>::mutate(&account_id, |v| {
+						*v = v.checked_add(&reward).unwrap_or(*v);
+					});
+				}
+				Ok(())
+			} else {
+				Err(Error::<T>::ValidatorNotRegistered.into())
+			}
+		}
+	}
+}

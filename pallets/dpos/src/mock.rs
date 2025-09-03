@@ -1,4 +1,6 @@
-use crate::{self as pallet_dpos, BalanceOf, GenesisConfig, ReportNewValidatorSet, ValidatorsToStake};
+use crate::{
+	self as pallet_dpos, BalanceOf, GenesisConfig, ReportNewValidatorSet, ValidatorsToStake,
+};
 use frame::runtime::prelude::*;
 use frame_support::{
 	derive_impl, parameter_types,
@@ -105,12 +107,10 @@ impl FindAuthor<AccountId> for BlockNumberFromValidators {
 	where
 		I: 'a + IntoIterator<Item = ([u8; 4], &'a [u8])>,
 	{
-		let mut validators: Vec<(AccountId, BalanceOf<Test>)> = ValidatorsToStake::<Test>::iter().collect();
-		validators.sort_by(|a, b| b.1.cmp(&a.1));  // Sort by stake descending
-		validators.into_iter()
-			.take(1usize)
-			.map(|(a,_b)| a)
-			.next()
+		let mut validators: Vec<(AccountId, BalanceOf<Test>)> =
+			ValidatorsToStake::<Test>::iter().collect();
+		validators.sort_by(|a, b| b.1.cmp(&a.1)); // Sort by stake descending
+		validators.into_iter().take(1usize).map(|(a, _b)| a).next()
 	}
 }
 
@@ -137,7 +137,7 @@ impl pallet_dpos::Config for Test {
 	type MaxDelegatorsPerValidator = ConstU32<2>;
 	type ValidatorEra = ConstU8<2>;
 	type BlockValidatorReward = ConstU128<10>;
-	type BlockDelegatorsReward =  ConstU128<20>;
+	type BlockDelegatorsReward = ConstU128<20>;
 	type MinStakePerDelegator = ConstU128<5>;
 }
 
@@ -184,4 +184,3 @@ pub fn run_to_block(n: BlockNumberFor<Test>) {
 	// This will execute all hooks exposed by all pallets in your runtime.
 	System::run_to_block::<AllPalletsWithSystem>(n);
 }
-
