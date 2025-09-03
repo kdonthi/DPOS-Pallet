@@ -101,22 +101,10 @@ pub mod pallet {
 	/// https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/guides/your_first_pallet/index.html#storage
 	/// https://paritytech.github.io/polkadot-sdk/master/frame_support/pallet_macros/attr.storage.html
 	#[pallet::storage]
-	pub type Something<T> = StorageValue<Value = u32>; // TODO bN?
-
-	#[pallet::storage]
 	pub type ValidatorsRegistered<T: Config> = StorageValue<Value = BoundedVec<T::AccountId, T::MaxValidators>, QueryKind = ValueQuery>;
 
 	#[pallet::storage]
-	pub type ValidatorsRegisteredCount<T> = StorageValue<Value = u32, QueryKind = ValueQuery>;
-
-	#[pallet::storage]
-	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
-
-	#[pallet::storage]
 	pub type ValidatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
-
-	#[pallet::storage]
-	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
 
 	#[pallet::storage]
 	pub type ValidatorDelegators<T: Config> = StorageMap<
@@ -125,8 +113,13 @@ pub mod pallet {
 	>;
 
 	#[pallet::storage]
-	pub type DelegatorsVoted<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>;
+	pub type DelegatorsRegistered<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
 
+	#[pallet::storage]
+	pub type DelegatorsVoted<T: Config> = StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
+
+	#[pallet::storage]
+	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
 
 
 	/// Pallets use events to inform users when important changes are made.
@@ -149,6 +142,7 @@ pub mod pallet {
 		ValidatorAlreadyRegistered,
 		DelegatorAlreadyRegistered,
 		AlreadyVoted,
+		DidNotVote,
 		TooManyValidators,
 		TooManyDelegators,
 		NoStakeSpecified,
@@ -186,9 +180,6 @@ pub mod pallet {
 			<ValidatorsRegistered<T>>::mutate(|val| {
 				val.try_push(account.clone()).map_err(|_| Error::<T>::TooManyValidators)
 			})?;
-			<ValidatorsRegisteredCount<T>>::mutate(|val| {
-				*val += 1;
-			});
 
 			Self::deposit_event(Event::ValidatorStored {who: account});
 
@@ -196,6 +187,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		// do we let people satke more?
 		#[pallet::weight(10_000)]
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
 			// 1. verify origin as signed
@@ -219,6 +211,7 @@ pub mod pallet {
 			Ok(())
 		}
 
+		// TODO your vote to someone also changes
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
 			if let Some(balance) = <DelegatorsRegistered<T>>::get(&account) {
@@ -260,6 +253,39 @@ pub mod pallet {
 			}
 
 			Ok(())
+		}
+
+		pub fn unvote(origin: OriginFor<T>) -> DispatchResult {
+			let account = ensure_signed(origin)?;
+
+			if let Some(validator) = <DelegatorsVoted<T>>::get(&account) {
+				// make sure that delegator exist & make sure that validator exists
+				<DelegatorsVoted<T>>::remove(&account);
+				<ValidatorDelegators<T>>::mutate(validator.clone(), |b| {
+					if let Some(v) = b {
+						let mut idx_to_remove: i32 = -1;
+						let mut balance_to_sub: BalanceOf<T> = BalanceOf::<T>::zero();
+						for (idx, (acc, balance)) in v.iter().enumerate() {
+							if *acc == account {
+								idx_to_remove = idx as i32;
+								balance_to_sub = *balance;
+								break;
+							}
+						}
+
+						v.remove(idx_to_remove as usize);
+						<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
+							let new_balance = b.clone().unwrap() - balance_to_sub;
+							*b = Some(new_balance.clone());
+							Self::deposit_event(Event::Vote { validator, delegator: account, stake: new_balance });
+						});
+					}
+				});
+
+				Ok(())
+			} else {
+				return Err(Error::<T>::DidNotVote.into())
+			}
 		}
 	}
 
@@ -323,7 +349,6 @@ pub mod pallet {
 				// clear sets
 				let max_validators = T::MaxValidators::get();
 				ValidatorsToStake::<T>::clear(max_validators, None); // unused variable
-				ValidatorsRegisteredCount::<T>::put(0);
 				ValidatorDelegators::<T>::clear(max_validators, None); // unused variable
 			}
 
