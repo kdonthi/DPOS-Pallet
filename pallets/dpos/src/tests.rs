@@ -208,6 +208,9 @@ fn rewards() {
 		let validator_1 = instantiate_test_account(validator_1_id);
 		assert_ok!(Dpos::register_validator(validator_1));
 
+		let validator_2_id = 11 as AccountId;
+		let validator_2 = instantiate_test_account(validator_2_id);
+		assert_ok!(Dpos::register_validator(validator_2));
 
 		for i in 1..3 {
 			let delegator_id = RuntimeOrigin::signed(i as AccountId);
@@ -220,11 +223,12 @@ fn rewards() {
 		assert_eq!(Balances::balance(&1), 0); // (1/3) * 20
 		assert_eq!(Balances::balance(&2), 0); // (2/3) * 20
 
-		assert_ok!(Dpos::unvote(delegator_1));
+		assert_ok!(Dpos::unvote(delegator_1.clone()));
+		assert_ok!(Dpos::vote(delegator_1, validator_2_id));
 
 		System::set_block_number(2);
 		assert_eq!(Balances::balance(&10), 20);
-		assert_eq!(Balances::balance(&1), (1/3) * 20);
-		assert_eq!(Balances::balance(&2), ((2/3) * 20) + 20); // all of second block rewards went to validator 2
+		assert_eq!(Balances::balance(&1), ((1/3) * 20) + 20); // all of second block rewards went to validator 2, whose only delegator was delegator_1
+		assert_eq!(Balances::balance(&2), (2/3) * 20);
 	})
 }
