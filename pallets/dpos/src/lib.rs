@@ -118,7 +118,7 @@ pub mod pallet {
 	pub type MaxDelegatorsPerValidator<T:Config> = StorageValue<Value = u32>; // TODO bN?
 
 	#[pallet::storage]
-	pub type RewardsPerEra<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
+	pub type RewardsPerEra<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>, QueryKind = ValueQuery>;
 
 
 	/// Pallets use events to inform users when important changes are made.
@@ -272,7 +272,7 @@ pub mod pallet {
 						v.remove(idx_to_remove as usize);
 						<ValidatorsToStake<T>>::mutate(validator.clone(), |b| {
 							let new_balance = b.clone() - balance_to_sub;
-							*b = new_balance;
+							*b = new_balance.clone();
 							Self::deposit_event(Event::Vote { validator, delegator: account, stake: new_balance });
 						});
 					}
@@ -295,8 +295,20 @@ pub mod pallet {
 				.collect()
 		}
 
-		pub fn try_send_rewards(validator: T::AccountId) -> DispatchResult {
-			T::NativeBalance::mint_into(&validator, T::BlockValidatorReward::get())?; // validator reward
+		pub fn send_and_flush_rewards() -> DispatchResult {
+			let mut count  = 0;
+			for (acc, balance) in RewardsPerEra::<T>::iter() {
+				T::NativeBalance::mint_into(&acc, balance)?;
+				count += 1;
+			}
+			RewardsPerEra::<T>::clear(count, None);
+
+			Ok(())
+		}
+
+		pub fn store_rewards(validator: T::AccountId) -> DispatchResult {
+			RewardsPerEra::<T>::mutate(&validator, |v| *v += T::BlockValidatorReward::get());
+
 			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
 				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
 				for (_, balance) in &delegators {
@@ -310,7 +322,7 @@ pub mod pallet {
 				for (account_id, balance) in &delegators {
 					let percentage = sp_runtime::Permill::from_rational(*balance, total_balance);
 					let reward = percentage * total_reward;
-					T::NativeBalance::mint_into(account_id, reward)?; // delegator rewards
+					RewardsPerEra::<T>::mutate(&account_id, |v| *v += reward);
 				}
 				Ok(())
 			} else {
@@ -331,10 +343,16 @@ pub mod pallet {
 	#[pallet::hooks]
 	impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
 		fn on_initialize(bn: BlockNumberFor<T>) -> Weight {
-			let refresh_interval: u8 = T::ValidatorEra::get();
-			if bn % refresh_interval.into() == BlockNumberFor::<T>::zero() {
-				if let Some(author) = Self::find_author() {
-					Self::try_send_rewards(author).expect("error sending rewards");
+			if let Some(author) = Self::find_author() {
+				if let Err(e) = Self::store_rewards(author) {
+					log::error!(target: "dpos", "error storing rewards: {:?}", e);
+				}
+			}
+
+			if bn % T::ValidatorEra::get().into() == BlockNumberFor::<T>::zero() {
+				// give rewards
+				if let Err(e) = Self::send_and_flush_rewards() {
+					log::error!(target: "dpos", "error sending rewards: {:?}", e);
 				}
 
 				// update validator set

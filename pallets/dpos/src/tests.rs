@@ -221,12 +221,10 @@ fn rewards() {
 			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
 		}
 
-		let b110 = Balances::balance(&0);
-		let b11 = Balances::reserved_balance(&0);
-		let b120 = Balances::balance(&1);
-		let b12 = Balances::reserved_balance(&1);
 		// nothing updated yet; era has not completed
 		next_block();
+
+		// nothing stored yet because era hasn't been reached, but comments show how much is expected
 		assert_eq!(Balances::balance(&10), 1); // 10
 		assert_eq!(Balances::balance(&0), 1); // (1/3) * 20
 		assert_eq!(Balances::balance(&1), 1); // (2/3) * 20
@@ -242,8 +240,8 @@ fn rewards() {
 		let b201 = Balances::balance(&1);
 		let b21 = Balances::reserved_balance(&1);
 
-		assert_eq!(Balances::balance(&10), 20);
-		assert_eq!(Balances::balance(&0), ((1/3) * 20) + 20); // all of second block rewards went to validator 2, whose only delegator was delegator_1
-		assert_eq!(Balances::balance(&1), (2/3) * 20);
+		assert_eq!(Balances::balance(&10), 21); // 20 + 1
+		assert_eq!(Balances::balance(&0), 8); // (1/3) * 20) + 1
+		assert_eq!(Balances::balance(&1), 34); // ((2/3) * 20) + 20 + 1
 	})
 }
