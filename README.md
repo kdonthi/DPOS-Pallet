@@ -306,6 +306,29 @@ The DPoS pallet is configured with these parameters:
 | `BlockValidatorReward` | 10 tokens | 100 tokens |
 | `BlockDelegatorsReward` | 20 tokens | 1000 tokens |
 
+### Genesis Configuration
+
+To configure initial validators at chain genesis, modify the runtime's genesis configuration in `runtime/src/lib.rs`:
+
+```rust
+// In development_config_genesis() function
+let config = RuntimeGenesisConfig {
+    balances: BalancesConfig { /* ... */ },
+    sudo: SudoConfig { /* ... */ },
+    assets: AssetsConfig { /* ... */ },
+    dpos: DposConfig {
+        initial_validators: vec![
+            AccountKeyring::Alice.to_account_id(),
+            AccountKeyring::Bob.to_account_id(),
+            AccountKeyring::Charlie.to_account_id(),
+        ],
+    },
+    ..Default::default()
+};
+```
+
+**Note**: Initial validators are configured at the runtime level during genesis, not in the `chain_spec.json` balances section. The balances section only sets initial token distributions.
+
 ### Expected Test Results
 When running `cargo test -p pallet-dpos`, you should see:
 - **8 unit tests** all passing, covering validator registration, staking, voting, and rewards
