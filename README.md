@@ -310,9 +310,9 @@ let config = RuntimeGenesisConfig {
 **Note**: Initial validators are configured at the runtime level during genesis, not in the `chain_spec.json` balances section. The balances section only sets initial token distributions.
 
 ### Expected Test Results
-When running `cargo test -p pallet-dpos`, you should see:
+When running `cargo test -p pallet-dpos` and `cargo test -p pallet-dpos --features runtime-benchmarks`, you should see:
 - **8 unit tests** all passing, covering validator registration, staking, voting, and rewards
-- **6 benchmark tests** all passing (with `--features runtime-benchmarks`)
+- **5 benchmark tests** all passing (with `--features runtime-benchmarks`)
 - No compilation warnings or errors
 
 ## Future Improvements
