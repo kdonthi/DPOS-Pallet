@@ -328,5 +328,23 @@ pub mod pallet {
 		}
 	}
 
+	#[pallet::genesis_config]
+	#[derive(frame_support::DefaultNoBound)]
+	pub struct GenesisConfig<T: Config> {
+		pub initial_validators: Vec<T::AccountId>,
+	}
+
+	#[pallet::genesis_build]
+	impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
+		fn build(&self) {
+			let bounded_validators: BoundedVec<_, T::MaxValidators> =
+				BoundedVec::truncate_from(self.initial_validators.clone());
+			if bounded_validators.len() < self.initial_validators.len() {
+				log::warn!(target: "dpos", "more validators configured than expected");
+			}
+			
+			ValidatorsRegistered::<T>::put(bounded_validators);
+		}
+	}
 }
 
