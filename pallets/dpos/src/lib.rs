@@ -109,19 +109,6 @@ pub mod pallet {
 		Value = BoundedVec<(T::AccountId, BalanceOf<T>), T::MaxDelegatorsPerValidator>, /* Vec<Delegator, AmountStaked> */
 	>;
 
-	/// A map of delegators to their stakes.
-	#[pallet::storage]
-	pub type DelegatorsToStake<T: Config> = StorageMap<Key = T::AccountId, Value = BalanceOf<T>>;
-
-	/// A map of delegators to the validator they have staked towards.
-	#[pallet::storage]
-	pub type DelegatorsToValidator<T: Config> =
-		StorageMap<Key = T::AccountId, Value = T::AccountId>; // <Delegator, Validator>
-
-	/// Value of the maximum delegators each validator can have.
-	#[pallet::storage]
-	pub type MaxDelegatorsPerValidator<T: Config> = StorageValue<Value = u32>;
-
 	/// A map of the accounts to the rewards they have collected over an era (so the rewards can be
 	/// batched).
 	#[pallet::storage]
@@ -263,7 +250,6 @@ pub mod pallet {
 			}
 
 			let total_stake = Self::get_delegator_total_stake(&account);
-			<DelegatorsToStake<T>>::insert(account.clone(), total_stake.clone());
 			Self::deposit_event(Event::StakeUpdated { who: account.clone(), new_stake: total_stake });
 
 			Ok(())
@@ -287,13 +273,7 @@ pub mod pallet {
 			Self::remove_stake_from_node(&account, &account, amount_released);
 			Self::propagate_stake_map_change(account.clone(), account.clone(), amount_released, false);
 
-			// Update legacy storage for compatibility
 			let total_stake = Self::get_delegator_total_stake(&account);
-			if total_stake != BalanceOf::<T>::zero() {
-				<DelegatorsToStake<T>>::insert(account.clone(), total_stake.clone());
-			} else {
-				<DelegatorsToStake<T>>::remove(account.clone());
-			}
 			Self::deposit_event(Event::StakeUpdated { who: account, new_stake: total_stake });
 
 			Ok(())
@@ -383,7 +363,7 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
-		/// Helper: Create a new delegation node with initial stake
+		/// Create a new delegation node with initial stake
 		fn create_delegation_node(delegator: T::AccountId, stake: BalanceOf<T>, node_type: DelegationNodeType) -> DelegationNode<T::AccountId, BalanceOf<T>> {
 			let mut stake_map = BTreeMap::new();
 			stake_map.insert(delegator.clone(), stake);
@@ -396,7 +376,7 @@ pub mod pallet {
 			}
 		}
 
-		/// Helper: Add stake to an existing node for a specific account
+		/// Add stake to an existing node for a specific account
 		fn add_stake_to_node(delegator: &T::AccountId, account: &T::AccountId, stake: BalanceOf<T>) {
 			<DelegationChain<T>>::mutate(delegator, |node_opt| {
 				if let Some(node) = node_opt {
@@ -407,7 +387,7 @@ pub mod pallet {
 			});
 		}
 
-		/// Helper: Remove stake from a node for a specific account
+		/// Remove stake from a node for a specific account
 		fn remove_stake_from_node(delegator: &T::AccountId, account: &T::AccountId, stake: BalanceOf<T>) {
 			<DelegationChain<T>>::mutate(delegator, |node_opt| {
 				if let Some(node) = node_opt {
@@ -421,14 +401,14 @@ pub mod pallet {
 			});
 		}
 
-		/// Helper: Get total stake for a delegator
+		/// Get total stake for a delegator
 		fn get_delegator_total_stake(delegator: &T::AccountId) -> BalanceOf<T> {
 			<DelegationChain<T>>::get(delegator)
 				.map(|node| node.total_stake())
 				.unwrap_or_else(BalanceOf::<T>::zero)
 		}
 
-		/// Helper: Propagate all stakes from a node through the delegation chain
+		/// Propagate all stakes from a node through the delegation chain
 		fn propagate_node_stakes(delegator: &T::AccountId, is_addition: bool) {
 			if let Some(node) = <DelegationChain<T>>::get(delegator) {
 				for (original_staker, stake_amount) in &node.stake_map {
@@ -453,7 +433,7 @@ pub mod pallet {
 					return Err(Error::<T>::ValidatorNotRegistered.into());
 				}
 
-				if <DelegatorsToValidator<T>>::contains_key(&delegator) {
+				if n.delegated_to.is_some() {
 					return Err(Error::<T>::AlreadyVoted.into());
 				}
 
@@ -470,7 +450,6 @@ pub mod pallet {
 					*b = b.saturating_add(votes);
 				});
 
-				<DelegatorsToValidator<T>>::insert(delegator.clone(), target.clone());
 
 				// Update delegation chain and propagate stakes
 				n.delegated_to = Some(target.clone());
@@ -494,9 +473,8 @@ pub mod pallet {
 					return Err(Error::<T>::DidNotVote.into());
 				}
 
-				if let Some(target) = <DelegatorsToValidator<T>>::get(&delegator) {
+				if let Some(target) = n.delegated_to.clone() {
 					// Update legacy storage for compatibility
-					<DelegatorsToValidator<T>>::remove(&delegator);
 					<ValidatorDelegators<T>>::mutate(target.clone(), |b| {
 						if let Some(v) = b {
 							let mut idx_to_remove: Option<usize> = None;
@@ -605,17 +583,14 @@ pub mod pallet {
 				*v = v.checked_add(&T::BlockValidatorReward::get()).unwrap_or(*v);
 			});
 
-			if let Some(delegators) = ValidatorDelegators::<T>::get(validator) {
-				let mut total_balance: BalanceOf<T> = BalanceOf::<T>::zero();
-				for (_, balance) in &delegators {
-					total_balance = total_balance.checked_add(balance).unwrap_or(total_balance);
-				}
+			if let Some(validator_node) = DelegationChain::<T>::get(&validator) {
+				let total_balance = validator_node.total_stake();
 				if total_balance == BalanceOf::<T>::zero() {
 					return Ok(());
 				}
 
 				let total_reward = T::BlockDelegatorsReward::get();
-				for (account_id, balance) in &delegators {
+				for (account_id, balance) in &validator_node.stake_map {
 					// Convert to u128 for calculations
 					let balance_u128: u128 = (*balance).try_into().unwrap_or(0u128);
 					let total_balance_u128: u128 = total_balance.try_into().unwrap_or(0u128);

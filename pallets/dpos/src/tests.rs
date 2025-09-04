@@ -10,14 +10,6 @@ use log::info;
 use sp_runtime::TokenError::FundsUnavailable;
 use std::ops::Index;
 
-// Test for adding validator
-// Test for adding delegate
-// 			releaseing stake
-// Test for validator voting for delegate
-// Test for checking rewards after it (what do rewards look like?)
-
-// Test for whole flow
-
 #[test]
 fn add_validator() {
 	new_test_ext().execute_with(|| {
@@ -52,8 +44,9 @@ fn stake() {
 		assert_ok!(Balances::mint_into(&account_id, 5));
 		assert_ok!(Dpos::stake(origin.clone(), 10));
 
-		assert!(<DelegatorsToStake<Test>>::contains_key(&account_id));
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 10);
+		assert!(<DelegationChain<Test>>::contains_key(&account_id));
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 10);
 	});
 }
 
@@ -81,23 +74,29 @@ fn release_stake() {
 		assert_ok!(Balances::mint_into(&account_id, 5));
 		assert_ok!(Dpos::stake(origin.clone(), 5));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 5);
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 5);
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 5);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 2));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 3);
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 3);
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 3);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 2));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 1);
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 1);
 
 		assert_err!(Dpos::unstake(origin.clone(), 2), FundsUnavailable);
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 1);
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id).unwrap(), 1);
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 1);
 
 		assert_ok!(Dpos::unstake(origin.clone(), 1));
 		assert_eq!(Balances::balance_on_hold(&HoldReason::DposHold.into(), &account_id), 0);
-		assert_eq!(<DelegatorsToStake<Test>>::get(&account_id), None);
+		// Node should still exist but with zero stake
+		let node = <DelegationChain<Test>>::get(&account_id).unwrap();
+		assert_eq!(node.total_stake(), 0);
 	});
 }
 
@@ -210,11 +209,11 @@ fn rewards() {
 
 		let delegator_1 = instantiate_test_account_with_funds(0 as AccountId, 10);
 		assert_ok!(Dpos::stake(delegator_1.clone(), 10));
-		assert!(<DelegatorsToStake<Test>>::get(0 as AccountId).is_some());
+		assert!(<DelegationChain<Test>>::contains_key(&(0 as AccountId)));
 
 		let delegator_2 = instantiate_test_account_with_funds(1 as AccountId, 20);
 		assert_ok!(Dpos::stake(delegator_2, 20));
-		assert!(<DelegatorsToStake<Test>>::get(1 as AccountId).is_some());
+		assert!(<DelegationChain<Test>>::contains_key(&(1 as AccountId)));
 
 		let validator_1_id = 10 as AccountId;
 		let validator_1 = instantiate_test_account(validator_1_id);
@@ -229,11 +228,9 @@ fn rewards() {
 			assert_ok!(Dpos::vote(delegator_id, validator_1_id));
 		}
 
-		// nothing updated yet; era has not completed
 		next_block();
 
-		// nothing stored yet because era hasn't been reached, but comments show how much is
-		// expected
+		// nothing stored yet because era hasn't been reached, but comments show how much is in store
 		assert_eq!(Balances::balance(&10), 1); // 10
 		assert_eq!(Balances::balance(&0), 1); // (1/3) * 20
 		assert_eq!(Balances::balance(&1), 1); // (2/3) * 20

@@ -37,8 +37,9 @@ mod benchmarks {
 		#[extrinsic_call]
 		stake(RawOrigin::Signed(delegator.clone()), stake_amount);
 
-		assert!(<DelegatorsToStake<T>>::contains_key(&delegator));
-		assert_eq!(<DelegatorsToStake<T>>::get(&delegator).unwrap(), stake_amount);
+		assert!(<DelegationChain<T>>::contains_key(&delegator));
+		let node = <DelegationChain<T>>::get(&delegator).unwrap();
+		assert_eq!(node.total_stake(), stake_amount);
 	}
 
 	#[benchmark]
@@ -52,7 +53,9 @@ mod benchmarks {
 		#[extrinsic_call]
 		unstake(RawOrigin::Signed(delegator.clone()), stake_amount);
 
-		assert!(!<DelegatorsToStake<T>>::contains_key(&delegator));
+		// Node should still exist but with zero stake
+		let node = <DelegationChain<T>>::get(&delegator).unwrap();
+		assert_eq!(node.total_stake(), BalanceOf::<T>::zero());
 	}
 
 	#[benchmark]
@@ -78,7 +81,8 @@ mod benchmarks {
 		#[extrinsic_call]
 		vote(RawOrigin::Signed(final_delegator.clone()), validator.clone());
 
-		assert!(<DelegatorsToValidator<T>>::contains_key(&final_delegator));
+		let node = <DelegationChain<T>>::get(&final_delegator).unwrap();
+		assert!(node.delegated_to.is_some());
 		let delegators = <ValidatorDelegators<T>>::get(&validator).unwrap();
 		assert_eq!(delegators.len(), (d + 1) as usize);
 	}
@@ -107,7 +111,8 @@ mod benchmarks {
 		#[extrinsic_call]
 		unvote(RawOrigin::Signed(target_delegator.clone()));
 
-		assert!(!<DelegatorsToValidator<T>>::contains_key(target_delegator));
+		let node = <DelegationChain<T>>::get(target_delegator).unwrap();
+		assert!(node.delegated_to.is_none());
 	}
 
 	impl_benchmark_test_suite!(Dpos, crate::mock::new_test_ext(), crate::mock::Test);
