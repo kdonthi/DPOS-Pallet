@@ -142,6 +142,16 @@ pub mod pallet {
 		pub node_type: DelegationNodeType,
 	}
 
+	impl<AccountId, Balance> DelegationNode<AccountId, Balance> 
+	where 
+		Balance: Saturating + Copy + Default + PartialEq
+	{
+		/// Calculate total stake from the stake map
+		pub fn total_stake(&self) -> Balance {
+			self.stake_map.values().fold(Balance::default(), |acc, &stake| acc.saturating_add(stake))
+		}
+	}
+
 	#[pallet::storage]
 	pub type DelegationChain<T: Config> = StorageMap<
 		Key = T::AccountId,
@@ -240,16 +250,20 @@ pub mod pallet {
 				&account,
 				stake.clone().into(),
 			)?;
-			if let Some(node) = <DelegationChain<T>>::get(account.clone()) {
-				Self::update_node_stake(node.delegator, stake, true);
+
+			if <DelegationChain<T>>::contains_key(&account) {
+				// Add stake to existing node
+				Self::add_stake_to_node(&account, &account, stake);
+				Self::propagate_stake_map_change(account.clone(), account.clone(), stake, true);
 			} else {
-				Self::add_to_chain(DelegationNode{
-					delegator: account.clone(),
-					delegated_to: None,
-					stake,
-					node_type: DelegationNodeType::Delegator
-				});
+				// Create new delegation node
+				let new_node = Self::create_delegation_node(account.clone(), stake, DelegationNodeType::Delegator);
+				Self::add_to_chain(new_node);
 			}
+
+			let total_stake = Self::get_delegator_total_stake(&account);
+			<DelegatorsToStake<T>>::insert(account.clone(), total_stake.clone());
+			Self::deposit_event(Event::StakeUpdated { who: account.clone(), new_stake: total_stake });
 
 			Ok(())
 		}
@@ -257,21 +271,29 @@ pub mod pallet {
 		/// Unstake tokens and release them from hold.
 		pub fn unstake(origin: OriginFor<T>, value: BalanceOf<T>) -> DispatchResult {
 			let account = ensure_signed(origin)?;
-			if <DelegatorsToStake<T>>::get(&account).is_some() {
-				let amount_released = T::NativeBalance::release(
-					&HoldReason::DposHold.into(),
-					&account,
-					value,
-					Precision::Exact,
-				)?;
-				Self::update_node_stake(account.clone(), amount_released, false);
-
-				if let Some(updated_node) = <DelegationChain<T>>::get(&account) {
-					Self::deposit_event(Event::StakeUpdated { who: account, new_stake: updated_node.stake.clone() });
-				}
-			} else {
+			if !<DelegationChain<T>>::contains_key(&account) {
 				return Err(Error::<T>::DelegatorNotRegistered.into());
 			}
+
+			let amount_released = T::NativeBalance::release(
+				&HoldReason::DposHold.into(),
+				&account,
+				value,
+				Precision::Exact,
+			)?;
+
+			// Remove stake from node and propagate
+			Self::remove_stake_from_node(&account, &account, amount_released);
+			Self::propagate_stake_map_change(account.clone(), account.clone(), amount_released, false);
+
+			// Update legacy storage for compatibility
+			let total_stake = Self::get_delegator_total_stake(&account);
+			if total_stake != BalanceOf::<T>::zero() {
+				<DelegatorsToStake<T>>::insert(account.clone(), total_stake.clone());
+			} else {
+				<DelegatorsToStake<T>>::remove(account.clone());
+			}
+			Self::deposit_event(Event::StakeUpdated { who: account, new_stake: total_stake });
 
 			Ok(())
 		}
@@ -470,7 +492,34 @@ pub mod pallet {
 				if n.delegated_to == None {
 					return Err(Error::<T>::DidNotVote.into());
 				}
-				Self::propagate_stake_change(delegator.clone(), n.stake, false);
+
+				if let Some(target) = <DelegatorsToValidator<T>>::get(&delegator) {
+					// Update legacy storage for compatibility
+					<DelegatorsToValidator<T>>::remove(&delegator);
+					<ValidatorDelegators<T>>::mutate(target.clone(), |b| {
+						if let Some(v) = b {
+							let mut idx_to_remove: Option<usize> = None;
+							let mut balance_to_sub: BalanceOf<T> = BalanceOf::<T>::zero();
+							for (idx, (acc, balance)) in v.iter().enumerate() {
+								if *acc == delegator {
+									idx_to_remove = Some(idx);
+									balance_to_sub = *balance;
+									break;
+								}
+							}
+
+							if let Some(idx) = idx_to_remove {
+								v.remove(idx);
+								<ValidatorsToStake<T>>::mutate(target.clone(), |b| {
+									*b = b.saturating_sub(balance_to_sub);
+								});
+							}
+						}
+					});
+				}
+
+				// Remove delegation and propagate stake changes
+				Self::propagate_node_stakes(&delegator, false);
 				n.delegated_to = None;
 				<DelegationChain<T>>::insert(delegator, n);
 				Ok(())
