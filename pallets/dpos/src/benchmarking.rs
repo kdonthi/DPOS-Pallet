@@ -7,6 +7,7 @@ use crate::Pallet as Dpos;
 use frame_benchmarking::v2::*;
 use frame_support::traits::{fungible::Mutate, Get};
 use frame_system::RawOrigin;
+use sp_runtime::traits::Zero;
 
 fn fund_account<T: Config>(account: &T::AccountId, amount: u32) {
 	let balance: BalanceOf<T> = amount.into();

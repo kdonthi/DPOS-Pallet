@@ -217,6 +217,7 @@ pub mod pallet {
 				node_type: DelegationNodeType::Validator,
 			};
 			<DelegationChain<T>>::insert(account.clone(), validator_node);
+			<ValidatorsToStake<T>>::insert(account.clone(), BalanceOf::<T>::zero());
 			Self::deposit_event(Event::ValidatorStored { who: account });
 
 			Ok(())
