@@ -226,7 +226,6 @@ pub mod pallet {
 
 		/// Stake tokens to become a delegator.
 		pub fn stake(origin: OriginFor<T>, stake: BalanceOf<T>) -> DispatchResult {
-			// 1. verify origin as signed
 			if stake.is_zero() {
 				return Err(Error::<T>::NoStakeSpecified.into())
 			}
@@ -361,29 +360,104 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
-		/// Add a new node to the delegation chain
-		pub fn add_to_chain(new_node: DelegationNode<T::AccountId, BalanceOf<T>>) {
-			// Insert the new node
-			<DelegationChain<T>>::insert(new_node.delegator.clone(), new_node.clone());
+		/// Helper: Create a new delegation node with initial stake
+		fn create_delegation_node(delegator: T::AccountId, stake: BalanceOf<T>, node_type: DelegationNodeType) -> DelegationNode<T::AccountId, BalanceOf<T>> {
+			let mut stake_map = BTreeMap::new();
+			stake_map.insert(delegator.clone(), stake);
 			
-			// Propagate stake changes downstream if this node delegates to someone
-			if let Some(_) = new_node.delegated_to {
-				Self::propagate_stake_change(new_node.delegator.clone(), new_node.stake, true);
+			DelegationNode {
+				delegator,
+				delegated_to: None,
+				stake_map,
+				node_type,
 			}
 		}
 
-		pub fn set_vote(delegator: T::AccountId, validator: T::AccountId) -> DispatchResult { // TODO have a validator flag?
+		/// Helper: Add stake to an existing node for a specific account
+		fn add_stake_to_node(delegator: &T::AccountId, account: &T::AccountId, stake: BalanceOf<T>) {
+			<DelegationChain<T>>::mutate(delegator, |node_opt| {
+				if let Some(node) = node_opt {
+					node.stake_map.entry(account.clone())
+						.and_modify(|existing| *existing = existing.saturating_add(stake))
+						.or_insert(stake);
+				}
+			});
+		}
+
+		/// Helper: Remove stake from a node for a specific account
+		fn remove_stake_from_node(delegator: &T::AccountId, account: &T::AccountId, stake: BalanceOf<T>) {
+			<DelegationChain<T>>::mutate(delegator, |node_opt| {
+				if let Some(node) = node_opt {
+					if let Some(existing) = node.stake_map.get_mut(account) {
+						*existing = existing.saturating_sub(stake);
+						if *existing == BalanceOf::<T>::zero() {
+							node.stake_map.remove(account);
+						}
+					}
+				}
+			});
+		}
+
+		/// Helper: Get total stake for a delegator
+		fn get_delegator_total_stake(delegator: &T::AccountId) -> BalanceOf<T> {
+			<DelegationChain<T>>::get(delegator)
+				.map(|node| node.total_stake())
+				.unwrap_or_else(BalanceOf::<T>::zero)
+		}
+
+		/// Helper: Propagate all stakes from a node through the delegation chain
+		fn propagate_node_stakes(delegator: &T::AccountId, is_addition: bool) {
+			if let Some(node) = <DelegationChain<T>>::get(delegator) {
+				for (original_staker, stake_amount) in &node.stake_map {
+					Self::propagate_stake_map_change(delegator.clone(), original_staker.clone(), *stake_amount, is_addition);
+				}
+			}
+		}
+
+		/// Add a new node to the delegation chain
+		pub fn add_to_chain(new_node: DelegationNode<T::AccountId, BalanceOf<T>>) {
+			<DelegationChain<T>>::insert(new_node.delegator.clone(), new_node.clone());
+			
+			// Propagate stake changes downstream if this node delegates to someone
+			if new_node.delegated_to.is_some() {
+				Self::propagate_node_stakes(&new_node.delegator, true);
+			}
+		}
+
+		pub fn set_vote(delegator: T::AccountId, target: T::AccountId) -> DispatchResult {
 			if let Some(mut n) = <DelegationChain<T>>::get(delegator.clone()) {
-				if !<DelegationChain<T>>::contains_key(validator.clone()) {
+				if !<DelegationChain<T>>::contains_key(target.clone()) {
 					return Err(Error::<T>::ValidatorNotRegistered.into());
 				}
-				n.delegated_to = Some(validator.clone());
-				<DelegationChain<T>>::insert(delegator.clone(), n.clone());
-				Self::propagate_stake_change(delegator.clone(), n.stake, true);
+
+				if <DelegatorsToValidator<T>>::contains_key(&delegator) {
+					return Err(Error::<T>::AlreadyVoted.into());
+				}
+
+				let votes = Self::get_delegator_total_stake(&delegator);
+
+				// Update legacy storage for compatibility
+				<ValidatorDelegators<T>>::try_mutate(target.clone(), |b| {
+					let vec = b.get_or_insert_with(|| BoundedVec::new());
+					vec.try_push((delegator.clone(), votes))
+						.map_err(|_| Error::<T>::TooManyDelegators)
+				})?;
+
+				<ValidatorsToStake<T>>::mutate(target.clone(), |b| {
+					*b = b.saturating_add(votes);
+				});
+
+				<DelegatorsToValidator<T>>::insert(delegator.clone(), target.clone());
+
+				// Update delegation chain and propagate stakes
+				n.delegated_to = Some(target.clone());
+				<DelegationChain<T>>::insert(delegator.clone(), n);
+				Self::propagate_node_stakes(&delegator, true);
+
 				Self::deposit_event(Event::Vote {
-					validator,
+					validator: target,
 					delegator,
-					stake: n.stake,
+					stake: votes,
 				});
 				Ok(())
 			} else {
@@ -406,36 +480,27 @@ pub mod pallet {
 		}
 
 		pub fn remove_from_chain(new_node: DelegationNode<T::AccountId, BalanceOf<T>>) {
-			// Insert the new node
-			let _stake = new_node.stake;
 			<DelegationChain<T>>::remove(new_node.delegator.clone());
 
 			// Propagate stake changes downstream if this node delegates to someone
-			if let Some(_) = new_node.delegated_to {
-				Self::propagate_stake_change(new_node.delegator.clone(), new_node.stake, false);
+			if new_node.delegated_to.is_some() {
+				Self::propagate_node_stakes(&new_node.delegator, false);
 			}
 		}
 
 		/// Update stake for existing node (+ or - amount)
 		pub fn update_node_stake(delegator: T::AccountId, stake_change: BalanceOf<T>, is_addition: bool) {
-			if let Some(mut node) = <DelegationChain<T>>::get(&delegator) {
-				// Update the node's stake
-				if is_addition {
-					node.stake = node.stake.saturating_add(stake_change);
-				} else {
-					node.stake = node.stake.saturating_sub(stake_change);
-				}
-				
-				// Store updated node
-				<DelegationChain<T>>::insert(delegator.clone(), node.clone());
-				
-				// Propagate changes downstream
-				Self::propagate_stake_change(delegator, stake_change, is_addition);
+			if is_addition {
+				Self::add_stake_to_node(&delegator, &delegator, stake_change);
+			} else {
+				Self::remove_stake_from_node(&delegator, &delegator, stake_change);
 			}
+			
+			Self::propagate_stake_map_change(delegator.clone(), delegator, stake_change, is_addition);
 		}
 
-		/// Propagate stake changes through the delegation chain
-		fn propagate_stake_change(start_delegator: T::AccountId, amount: BalanceOf<T>, is_addition: bool) {
+		/// Propagate stake changes through the delegation chain using stake maps
+		fn propagate_stake_map_change(start_delegator: T::AccountId, original_staker: T::AccountId, amount: BalanceOf<T>, is_addition: bool) {
 			let mut visited = BTreeMap::new();
 			let mut current_delegator = start_delegator;
 
@@ -446,7 +511,7 @@ pub mod pallet {
 				}
 
 				if let Some(node) = <DelegationChain<T>>::get(&current_delegator) {
-					// If this node delegates to someone, update their stake
+					// If this node delegates to someone, update their stake map
 					if let Some(delegated_to) = node.delegated_to.clone() {
 						<DelegationChain<T>>::mutate(&delegated_to, |target_node| {
 							if let Some(target) = target_node {
@@ -457,6 +522,11 @@ pub mod pallet {
 								}
 							}
 						});
+						if is_addition {
+							Self::add_stake_to_node(&delegated_to, &original_staker, amount);
+						} else {
+							Self::remove_stake_from_node(&delegated_to, &original_staker, amount);
+						}
 						current_delegator = delegated_to;
 					} else {
 						break;
@@ -466,6 +536,7 @@ pub mod pallet {
 				}
 			}
 		}
+
 
 		/// Get the top N validators by stake amount.
 		pub fn get_top_n_validators(n: i32) -> Vec<T::AccountId> {
