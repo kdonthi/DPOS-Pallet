@@ -222,13 +222,14 @@ pub mod pallet {
 				return Err(Error::<T>::ValidatorAlreadyRegistered.into());
 			}
 
-			// <ValidatorsToStake<T>>::insert(account.clone(), BalanceOf::<T>::zero());
-			<DelegationChain<T>>::insert(account.clone(), DelegationNode {
+			// Create validator node with zero stake
+			let validator_node = DelegationNode {
 				delegator: account.clone(),
 				delegated_to: None,
-				stake: BalanceOf::<T>::zero(),
+				stake_map: BTreeMap::new(),
 				node_type: DelegationNodeType::Validator,
-			});
+			};
+			<DelegationChain<T>>::insert(account.clone(), validator_node);
 			Self::deposit_event(Event::ValidatorStored { who: account });
 
 			Ok(())
