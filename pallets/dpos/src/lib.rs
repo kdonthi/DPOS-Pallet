@@ -138,7 +138,7 @@ pub mod pallet {
 	pub struct DelegationNode<AccountId, Balance> {
 		pub delegator: AccountId,
 		pub delegated_to: Option<AccountId>, // Who this delegator delegates to
-		pub stake: Balance,
+		pub stake_map: BTreeMap<AccountId, Balance>, // Map of all individual stakes flowing through this node
 		pub node_type: DelegationNodeType,
 	}
 
@@ -513,15 +513,6 @@ pub mod pallet {
 				if let Some(node) = <DelegationChain<T>>::get(&current_delegator) {
 					// If this node delegates to someone, update their stake map
 					if let Some(delegated_to) = node.delegated_to.clone() {
-						<DelegationChain<T>>::mutate(&delegated_to, |target_node| {
-							if let Some(target) = target_node {
-								if is_addition {
-									target.stake = target.stake.saturating_add(amount);
-								} else {
-									target.stake = target.stake.saturating_sub(amount);
-								}
-							}
-						});
 						if is_addition {
 							Self::add_stake_to_node(&delegated_to, &original_staker, amount);
 						} else {
