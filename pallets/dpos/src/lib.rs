@@ -127,15 +127,21 @@ pub mod pallet {
 		pub delegated_to: Option<AccountId>, // Who this delegator delegates to
 		pub stake_map: BTreeMap<AccountId, Balance>, // Map of all individual stakes flowing through this node
 		pub node_type: DelegationNodeType,
+		pub cached_total_stake: Balance, // Cached total stake to avoid recalculation
 	}
 
-	impl<AccountId, Balance> DelegationNode<AccountId, Balance> 
-	where 
+	impl<AccountId, Balance> DelegationNode<AccountId, Balance>
+	where
 		Balance: Saturating + Copy + Default + PartialEq
 	{
-		/// Calculate total stake from the stake map
+		/// Get the cached total stake
 		pub fn total_stake(&self) -> Balance {
-			self.stake_map.values().fold(Balance::default(), |acc, &stake| acc.saturating_add(stake))
+			self.cached_total_stake
+		}
+
+		/// Recalculate and update the cached total stake
+		pub fn update_cached_total_stake(&mut self) {
+			self.cached_total_stake = self.stake_map.values().fold(Balance::default(), |acc, &stake| acc.saturating_add(stake));
 		}
 	}
 
@@ -215,6 +221,7 @@ pub mod pallet {
 				delegated_to: None,
 				stake_map: BTreeMap::new(),
 				node_type: DelegationNodeType::Validator,
+				cached_total_stake: BalanceOf::<T>::zero(),
 			};
 			<DelegationChain<T>>::insert(account.clone(), validator_node);
 			<ValidatorsToStake<T>>::insert(account.clone(), BalanceOf::<T>::zero());
@@ -368,12 +375,13 @@ pub mod pallet {
 		fn create_delegation_node(delegator: T::AccountId, stake: BalanceOf<T>, node_type: DelegationNodeType) -> DelegationNode<T::AccountId, BalanceOf<T>> {
 			let mut stake_map = BTreeMap::new();
 			stake_map.insert(delegator.clone(), stake);
-			
+
 			DelegationNode {
 				delegator,
 				delegated_to: None,
 				stake_map,
 				node_type,
+				cached_total_stake: stake, // Initialize cache with the initial stake
 			}
 		}
 
@@ -384,6 +392,7 @@ pub mod pallet {
 					node.stake_map.entry(account.clone())
 						.and_modify(|existing| *existing = existing.saturating_add(stake))
 						.or_insert(stake);
+					node.update_cached_total_stake();
 				}
 			});
 		}
@@ -398,6 +407,7 @@ pub mod pallet {
 							node.stake_map.remove(account);
 						}
 					}
+					node.update_cached_total_stake();
 				}
 			});
 		}
@@ -439,6 +449,9 @@ pub mod pallet {
 				}
 
 				let votes = Self::get_delegator_total_stake(&delegator);
+
+				// Validate that delegation won't exceed validator limits in stake maps
+				Self::validate_stake_propagation(&delegator, &delegator, true)?;
 
 				// Update legacy storage for compatibility
 				<ValidatorDelegators<T>>::try_mutate(target.clone(), |b| {
@@ -526,6 +539,41 @@ pub mod pallet {
 			}
 			
 			Self::propagate_stake_map_change(delegator.clone(), delegator, stake_change, is_addition);
+		}
+
+		/// Validate that propagating a stake change won't exceed validator limits
+		fn validate_stake_propagation(start_delegator: &T::AccountId, original_staker: &T::AccountId, is_addition: bool) -> Result<(), Error<T>> {
+			if !is_addition {
+				return Ok(()); // Removing stake can't cause validator limit violations
+			}
+
+			let mut visited = BTreeMap::new();
+			let mut current_delegator = start_delegator.clone();
+
+			for _ in 0..3 { // Same max hops as propagation
+				// Check for cycles
+				if visited.insert(current_delegator.clone(), ()).is_some() {
+					break;
+				}
+
+				if let Some(node) = <DelegationChain<T>>::get(&current_delegator) {
+					// If this node delegates to someone, check if adding the stake would exceed limits
+					if let Some(delegated_to) = node.delegated_to.clone() {
+						if let Some(target_node) = <DelegationChain<T>>::get(&delegated_to) {
+							// Check if adding this original_staker would exceed 3 validators in the stake map
+							if !target_node.stake_map.contains_key(original_staker) && target_node.stake_map.len() >= 3 {
+								return Err(Error::<T>::TooManyValidators);
+							}
+						}
+						current_delegator = delegated_to;
+					} else {
+						break;
+					}
+				} else {
+					break;
+				}
+			}
+			Ok(())
 		}
 
 		/// Propagate stake changes through the delegation chain using stake maps
