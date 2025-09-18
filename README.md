@@ -1,7 +1,5 @@
 # Direct Delegation Proof of Stake (DPoS) Implementation
 
-**PBA Assignment - Challenge Option 1: Direct Delegation Proof of Stake**
-
 ![DPoS System Overview](./images/dpos.png)
 
 This project implements a complete Delegated Proof of Stake consensus mechanism using Substrate FRAME, allowing users to participate as validators or delegators in a stake-weighted block production system.
